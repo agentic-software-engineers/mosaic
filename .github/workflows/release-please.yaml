@@ -1,0 +1,37 @@
+name: Prepare release
+
+# Keeps the release pull request current, and tags the release once it merges.
+on:
+  push:
+    branches:
+      - main
+
+# Two pushes in a row must not race for the same release pull request.
+concurrency:
+  group: release-please-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    # The app token carries the rights, so the built-in token needs none.
+    permissions: {}
+    steps:
+      # Act as the release app, so its pull requests and tags start the checks.
+      - name: App token
+        id: app-token
+        # Pinned to a commit: a tag can be moved, a commit cannot.
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-issues: write
+          permission-pull-requests: write
+
+      - name: Release Please
+        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          config-file: .github/release-please/config.json
+          manifest-file: .github/release-please/manifest.json
