@@ -1,0 +1,66 @@
+name: Update dependencies
+
+# Opens and merges the dependency pull requests, hourly and on demand.
+on:
+  schedule:
+    # Every hour, so each run merges a passing update and the next ones follow within hours, at
+    # minute 23, away from the full hour, when scheduled runs are delayed or dropped.
+    - cron: "23 * * * *"
+  workflow_dispatch:
+    inputs:
+      logLevel:
+        description: "Log level"
+        default: "info"
+        type: choice
+        options: [debug, info, warn]
+
+# One run at a time, so two runs never open the same pull request twice.
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    # The app token carries the rights, so the built-in token needs none.
+    permissions: {}
+    steps:
+      # Act as the renovate app, so its pull requests start the checks.
+      - name: App token
+        id: app-token
+        # Pinned to a commit: a tag can be moved, a commit cannot.
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+          # The dependency dashboard is an issue, and labels go through the same API.
+          permission-issues: write
+          # Without this, an update to a pinned action in .github/workflows is refused.
+          permission-workflows: write
+          # Dependabot alerts, which renovate reads to recognise a security update.
+          permission-vulnerability-alerts: read
+          # Renovate reads the state of a branch, and writes a status of its own
+          # that says whether the release age is met.
+          permission-statuses: write
+          permission-checks: read
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The job grants the built-in token nothing, so checkout needs the app token.
+          token: ${{ steps.app-token.outputs.token }}
+          persist-credentials: false
+
+      # Run renovate against this repository only, at the version pinned here.
+      - name: Renovate
+        uses: renovatebot/github-action@6ade2f452bcca36cb9f578a9ca21cb1f16894fa5 # v48.0.1
+        with:
+          token: ${{ steps.app-token.outputs.token }}
+          renovate-version: 45.14.1
+        env:
+          LOG_LEVEL: ${{ inputs.logLevel || 'info' }}
+          RENOVATE_PLATFORM: github
+          RENOVATE_AUTODISCOVER: "false"
+          RENOVATE_REPOSITORIES: ${{ github.repository }}

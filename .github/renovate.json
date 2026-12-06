@@ -1,0 +1,84 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "abandonments:recommended",
+    ":configMigration",
+    "helpers:pinGitHubActionDigestsToSemver"
+  ],
+  "labels": ["bot:dependencies"],
+  "semanticCommits": "enabled",
+  "semanticCommitScope": "deps",
+  "separateMinorPatch": true,
+  "pinDigests": true,
+  "prConcurrentLimit": 0,
+  "prHourlyLimit": 0,
+  "minimumReleaseAge": "3 days",
+  "minimumReleaseAgeBehaviour": "timestamp-optional",
+  "automerge": false,
+  "platformAutomerge": false,
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["on monday"]
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "addLabels": ["security"],
+    "automerge": false,
+    "semanticCommitType": "fix"
+  },
+  "customManagers": [
+    {
+      "description": "Reads the Node version from the workflow that lints commit messages.",
+      "customType": "regex",
+      "managerFilePatterns": ["/^\\.github/workflows/commitlint\\.yaml$/"],
+      "matchStrings": ["node-version: (?<currentValue>\\S+)"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Updates outside .github/ are fix commits.",
+      "matchPackageNames": ["*"],
+      "semanticCommitType": "fix"
+    },
+    {
+      "description": "Updates under .github/ are ci commits.",
+      "matchFileNames": [".github/**"],
+      "semanticCommitType": "ci"
+    },
+    {
+      "description": "Updates under .github/ merge automatically once the checks are green.",
+      "matchFileNames": [".github/**"],
+      "automerge": true
+    },
+    {
+      "description": "Digest refreshes outside .github/ come as one pull request.",
+      "matchUpdateTypes": ["pin", "pinDigest", "digest"],
+      "groupName": "digests"
+    },
+    {
+      "description": "Digest refreshes under .github/ come as one pull request of their own.",
+      "matchFileNames": [".github/**"],
+      "matchUpdateTypes": ["pin", "pinDigest", "digest"],
+      "groupName": "workflow digests"
+    },
+    {
+      "description": "Digest refreshes need no minimum age.",
+      "matchUpdateTypes": ["digest"],
+      "minimumReleaseAge": "0 days"
+    },
+    {
+      "description": "Major updates get the label breaking and never merge automatically.",
+      "matchUpdateTypes": ["major"],
+      "addLabels": ["breaking"],
+      "automerge": false
+    },
+    {
+      "description": "Renovate's own image is not pinned to a digest.",
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+      "pinDigests": false
+    }
+  ]
+}
