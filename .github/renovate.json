@@ -27,16 +27,6 @@
     "automerge": false,
     "semanticCommitType": "fix"
   },
-  "customManagers": [
-    {
-      "description": "Reads the Node version from the workflow that lints commit messages.",
-      "customType": "regex",
-      "managerFilePatterns": ["/^\\.github/workflows/commitlint\\.yaml$/"],
-      "matchStrings": ["node-version: (?<currentValue>\\S+)"],
-      "depNameTemplate": "node",
-      "datasourceTemplate": "node-version"
-    }
-  ],
   "packageRules": [
     {
       "description": "Updates outside .github/ are fix commits.",
