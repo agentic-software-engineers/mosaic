@@ -1,11 +1,14 @@
-package store
+// Package project keeps the projects Mosaic builds: what a project is, the check of its values, and its file in the
+// store.
+package project
 
 import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"regexp"
+
+	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // ErrNoProject is the error for a project the store does not hold.
@@ -50,8 +53,8 @@ type Project struct {
 	Options map[string]string `json:"options,omitempty"`
 }
 
-// check checks every value of a project.
-func (p Project) check() error {
+// Check checks every value of a project.
+func (p Project) Check() error {
 	if !projectName.MatchString(p.Name) {
 		return ErrName
 	}
@@ -80,38 +83,46 @@ func (p Project) check() error {
 	return nil
 }
 
-// SaveProject writes a project, new or changed.
-func (s *Store) SaveProject(p Project) error {
-	if err := p.check(); err != nil {
-		return err
+// CheckName checks the name of a project.
+func CheckName(name string) error {
+	if !projectName.MatchString(name) {
+		return ErrName
 	}
-	return writeJSON(filepath.Join(s.projectDir(p.Name), "project.json"), p)
+	return nil
 }
 
-// Project reads the project of the given name.
-func (s *Store) Project(name string) (Project, error) {
-	var p Project
-	if !projectName.MatchString(name) {
-		return p, ErrName
+// Save writes a project, new or changed.
+func Save(s *store.Store, p Project) error {
+	if err := p.Check(); err != nil {
+		return err
 	}
-	err := readJSON(filepath.Join(s.projectDir(name), "project.json"), &p)
+	return store.WriteJSON(s.Path("projects", p.Name, "project.json"), p)
+}
+
+// Read reads the project of the given name.
+func Read(s *store.Store, name string) (Project, error) {
+	var p Project
+	if err := CheckName(name); err != nil {
+		return p, err
+	}
+	err := store.ReadJSON(s.Path("projects", name, "project.json"), &p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return p, fmt.Errorf("%w: %s", ErrNoProject, name)
 	}
 	return p, err
 }
 
-// Projects reads every project, in the order of their names.
-func (s *Store) Projects() ([]Project, error) {
-	names, err := folders(filepath.Join(s.root, "projects"))
+// List reads every project, in the order of their names.
+func List(s *store.Store) ([]Project, error) {
+	names, err := store.Folders(s.Path("projects"))
 	if err != nil {
 		return nil, err
 	}
 	var projects []Project
 	for _, name := range names {
-		p, err := s.Project(name)
-		// A folder without a project file holds no project.
-		if errors.Is(err, ErrNoProject) {
+		p, err := Read(s, name)
+		// A folder that holds no project is left out.
+		if errors.Is(err, ErrNoProject) || errors.Is(err, ErrName) {
 			continue
 		}
 		if err != nil {
@@ -120,4 +131,20 @@ func (s *Store) Projects() ([]Project, error) {
 		projects = append(projects, p)
 	}
 	return projects, nil
+}
+
+// Dir is the folder of a project in the store.
+func Dir(s *store.Store, name string) (string, error) {
+	if err := CheckName(name); err != nil {
+		return "", err
+	}
+	return s.Path("projects", name), nil
+}
+
+// WorkDir is the project folder a run of the project works in.
+func WorkDir(s *store.Store, name string) (string, error) {
+	if err := CheckName(name); err != nil {
+		return "", err
+	}
+	return s.Path("work", name), nil
 }

@@ -1,30 +1,39 @@
 package store_test
 
 import (
-	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-func TestWorkDirLiesInTheFolderOfTheStore(t *testing.T) {
+func TestPathLiesInTheFolderOfTheStore(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 
-	got, err := s.WorkDir("shop")
-
-	if want := filepath.Join(root, "work", "shop"); err != nil || got != want {
-		t.Errorf("WorkDir = %q, %v, want %q", got, err, want)
+	if got, want := s.Path("projects", "shop", "project.json"), filepath.Join(root, "projects", "shop", "project.json"); got != want {
+		t.Errorf("Path = %q, want %q", got, want)
 	}
 }
 
-func TestWorkDirRefusesANameThatCannotNameAFolder(t *testing.T) {
-	s := store.Open(t.TempDir())
+func TestFoldersOfAFolderThatIsMissingAreNone(t *testing.T) {
+	names, err := store.Folders(filepath.Join(t.TempDir(), "not-yet-there"))
 
-	for _, name := range []string{"", "../shop", "shop/x", "Shop"} {
-		if dir, err := s.WorkDir(name); !errors.Is(err, store.ErrName) || dir != "" {
-			t.Errorf("name %q: WorkDir = %q, %v, want no folder and %v", name, dir, err, store.ErrName)
-		}
+	if err != nil || len(names) != 0 {
+		t.Errorf("Folders = %v, %v, want none and no error", names, err)
+	}
+}
+
+func TestWriteJSONIsReadBackByReadJSON(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "deep", "down", "value.json")
+	want := map[string]int{"app": 10001}
+
+	if err := store.WriteJSON(path, want); err != nil {
+		t.Fatalf("WriteJSON = %v", err)
+	}
+
+	got := map[string]int{}
+	if err := store.ReadJSON(path, &got); err != nil || got["app"] != 10001 || len(got) != 1 {
+		t.Errorf("ReadJSON = %v, %v, want %v", got, err, want)
 	}
 }

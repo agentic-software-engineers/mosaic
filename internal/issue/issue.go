@@ -1,4 +1,6 @@
-package store
+// Package issue keeps the issues of a project: what an issue is, the check of its values, and its files in the
+// store.
+package issue
 
 import (
 	"errors"
@@ -13,6 +15,9 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // ErrNoIssue is the error for an issue the project does not hold.
@@ -100,8 +105,8 @@ type Issue struct {
 	Entered     time.Time `json:"entered"`
 }
 
-// check checks every value of an issue.
-func (i Issue) check() error {
+// Check checks every value of an issue.
+func (i Issue) Check() error {
 	if !issueNumber.MatchString(i.Number) {
 		return ErrNumber
 	}
@@ -126,8 +131,8 @@ func oneLine(text string, limit int) bool {
 		utf8.RuneCountInString(text) <= limit
 }
 
-// AddIssue writes a new issue of a project down under the next number. It starts as entered.
-func (s *Store) AddIssue(project, title, description string) (Issue, error) {
+// Add writes a new issue of a project down under the next number. It starts as entered.
+func Add(s *store.Store, projectName, title, description string) (Issue, error) {
 	title = strings.TrimSpace(title)
 	if !oneLine(title, maxTitle) {
 		return Issue{}, ErrTitle
@@ -135,7 +140,7 @@ func (s *Store) AddIssue(project, title, description string) (Issue, error) {
 	if strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > maxDescription {
 		return Issue{}, ErrDescription
 	}
-	issues, err := s.Issues(project)
+	issues, err := List(s, projectName)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -153,33 +158,36 @@ func (s *Store) AddIssue(project, title, description string) (Issue, error) {
 		State:   StateEntered,
 		Entered: time.Now().UTC().Truncate(time.Second),
 	}
-	if err := checkIssue(project, issue.Number); err != nil {
+	folder, err := dir(s, projectName, issue.Number)
+	if err != nil {
 		return Issue{}, err
 	}
-	if err := write(filepath.Join(s.issueDir(project, issue.Number), "issue.md"), []byte(description)); err != nil {
+	if err := store.Write(filepath.Join(folder, "issue.md"), []byte(description)); err != nil {
 		return Issue{}, err
 	}
-	return issue, s.SaveIssue(project, issue)
+	return issue, Save(s, projectName, issue)
 }
 
-// SaveIssue writes an issue of a project, new or changed.
-func (s *Store) SaveIssue(project string, issue Issue) error {
-	if !projectName.MatchString(project) {
-		return ErrName
-	}
-	if err := issue.check(); err != nil {
+// Save writes an issue of a project, new or changed.
+func Save(s *store.Store, projectName string, issue Issue) error {
+	if err := issue.Check(); err != nil {
 		return err
 	}
-	return writeJSON(filepath.Join(s.issueDir(project, issue.Number), "issue.json"), issue)
+	folder, err := dir(s, projectName, issue.Number)
+	if err != nil {
+		return err
+	}
+	return store.WriteJSON(filepath.Join(folder, "issue.json"), issue)
 }
 
-// Issue reads one issue of a project.
-func (s *Store) Issue(project, number string) (Issue, error) {
+// Read reads one issue of a project.
+func Read(s *store.Store, projectName, number string) (Issue, error) {
 	var issue Issue
-	if err := checkIssue(project, number); err != nil {
+	folder, err := dir(s, projectName, number)
+	if err != nil {
 		return issue, err
 	}
-	err := readJSON(filepath.Join(s.issueDir(project, number), "issue.json"), &issue)
+	err = store.ReadJSON(filepath.Join(folder, "issue.json"), &issue)
 	if errors.Is(err, fs.ErrNotExist) {
 		return issue, fmt.Errorf("%w: %s", ErrNoIssue, number)
 	}
@@ -187,11 +195,12 @@ func (s *Store) Issue(project, number string) (Issue, error) {
 }
 
 // Description reads what the developer wrote about an issue.
-func (s *Store) Description(project, number string) (string, error) {
-	if err := checkIssue(project, number); err != nil {
+func Description(s *store.Store, projectName, number string) (string, error) {
+	folder, err := dir(s, projectName, number)
+	if err != nil {
 		return "", err
 	}
-	text, err := os.ReadFile(filepath.Join(s.issueDir(project, number), "issue.md"))
+	text, err := os.ReadFile(filepath.Join(folder, "issue.md"))
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%w: %s", ErrNoIssue, number)
 	}
@@ -199,8 +208,8 @@ func (s *Store) Description(project, number string) (string, error) {
 }
 
 // AddInput copies a document to an issue, under the name the file has.
-func (s *Store) AddInput(project, number, file string) error {
-	if _, err := s.Issue(project, number); err != nil {
+func AddInput(s *store.Store, projectName, number, file string) error {
+	if _, err := Read(s, projectName, number); err != nil {
 		return err
 	}
 	info, err := os.Stat(file)
@@ -213,14 +222,14 @@ func (s *Store) AddInput(project, number, file string) error {
 	if info.Size() > maxInput {
 		return fmt.Errorf("%w: %s", ErrInputTooLarge, file)
 	}
-	dir, err := s.InputDir(project, number)
+	folder, err := InputDir(s, projectName, number)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := os.MkdirAll(folder, 0o750); err != nil {
 		return err
 	}
-	documents, err := os.ReadDir(dir)
+	documents, err := os.ReadDir(folder)
 	if err != nil {
 		return err
 	}
@@ -233,7 +242,7 @@ func (s *Store) AddInput(project, number, file string) error {
 	}
 	defer source.Close()
 	// O_EXCL: fails when a document of this name is there already.
-	target, err := os.OpenFile(filepath.Join(dir, filepath.Base(file)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	target, err := os.OpenFile(filepath.Join(folder, filepath.Base(file)), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("%w: %s", ErrInputExists, filepath.Base(file))
 	}
@@ -245,25 +254,30 @@ func (s *Store) AddInput(project, number, file string) error {
 }
 
 // InputDir is the folder of the documents of an issue. It exists only when the issue has some.
-func (s *Store) InputDir(project, number string) (string, error) {
-	if err := checkIssue(project, number); err != nil {
+func InputDir(s *store.Store, projectName, number string) (string, error) {
+	folder, err := dir(s, projectName, number)
+	if err != nil {
 		return "", err
 	}
-	return filepath.Join(s.issueDir(project, number), "input"), nil
+	return filepath.Join(folder, "input"), nil
 }
 
-// Issues reads every issue of a project, in the order of their numbers.
-func (s *Store) Issues(project string) ([]Issue, error) {
-	if _, err := s.Project(project); err != nil {
+// List reads every issue of a project, in the order of their numbers.
+func List(s *store.Store, projectName string) ([]Issue, error) {
+	if _, err := project.Read(s, projectName); err != nil {
 		return nil, err
 	}
-	numbers, err := folders(filepath.Join(s.projectDir(project), "issues"))
+	folder, err := project.Dir(s, projectName)
+	if err != nil {
+		return nil, err
+	}
+	numbers, err := store.Folders(filepath.Join(folder, "issues"))
 	if err != nil {
 		return nil, err
 	}
 	var issues []Issue
 	for _, number := range numbers {
-		issue, err := s.Issue(project, number)
+		issue, err := Read(s, projectName, number)
 		// A folder that is no issue is left out.
 		if errors.Is(err, ErrNoIssue) || errors.Is(err, ErrNumber) {
 			continue
@@ -283,17 +297,14 @@ func (s *Store) Issues(project string) ([]Issue, error) {
 	return issues, nil
 }
 
-// checkIssue checks the name of a project and the number of an issue.
-func checkIssue(project, number string) error {
-	if !projectName.MatchString(project) {
-		return ErrName
+// dir is the folder of an issue in the store. It checks the name of the project and the number of the issue.
+func dir(s *store.Store, projectName, number string) (string, error) {
+	folder, err := project.Dir(s, projectName)
+	if err != nil {
+		return "", err
 	}
 	if !issueNumber.MatchString(number) {
-		return ErrNumber
+		return "", ErrNumber
 	}
-	return nil
-}
-
-func (s *Store) issueDir(project, number string) string {
-	return filepath.Join(s.projectDir(project), "issues", number)
+	return filepath.Join(folder, "issues", number), nil
 }

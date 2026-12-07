@@ -1,0 +1,440 @@
+package issue_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
+	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/store"
+)
+
+func TestSaveWritesItsFile(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	entry := issue.Issue{
+		Number:  "001",
+		Title:   "Notes",
+		State:   issue.StateEntered,
+		Entered: time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
+	}
+
+	if err := issue.Save(s, "shop", entry); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	want := `{
+    "number": "001",
+    "title": "Notes",
+    "state": "entered",
+    "entered": "2026-12-07T18:00:00Z"
+}
+`
+	got, err := os.ReadFile(filepath.Join(root, "projects", "shop", "issues", "001", "issue.json"))
+	if err != nil || string(got) != want {
+		t.Errorf("issue.json reads %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestSaveRefusesANumberThatIsNoNumber(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	for _, number := range []string{"", "1", "01", "1a2", "../001", "001/x"} {
+		err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Notes", State: issue.StateEntered})
+
+		if !errors.Is(err, issue.ErrNumber) {
+			t.Errorf("number %q: Save = %v, want %v", number, err, issue.ErrNumber)
+		}
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Errorf("the store holds %d entries, want nothing written", len(entries))
+	}
+}
+
+func TestIssueIsReadBackAsSaved(t *testing.T) {
+	s := store.Open(t.TempDir())
+	want := issue.Issue{
+		Number:      "001",
+		Title:       "Notes",
+		State:       issue.StateBuilt,
+		Branch:      "mosaic/001-notes",
+		PullRequest: "https://example.com/team/shop/pull/1",
+		Entered:     time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
+	}
+	if err := issue.Save(s, "shop", want); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	got, err := issue.Read(s, "shop", "001")
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestIssueThatIsMissingIsNamedSo(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	_, err := issue.Read(s, "shop", "007")
+
+	if !errors.Is(err, issue.ErrNoIssue) || err.Error() != "no such issue: 007" {
+		t.Errorf("Read = %v, want %q", err, "no such issue: 007")
+	}
+}
+
+func TestSaveRefusesAProjectNameThatCannotNameAFolder(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+
+	err := issue.Save(s, "../shop", issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered})
+
+	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrName) || len(entries) != 0 {
+		t.Errorf("Save = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrName)
+	}
+}
+
+func TestIssueRefusesNamesAndNumbersThatCannotNameAFolder(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	_, name := issue.Read(s, "../shop", "001")
+	_, number := issue.Read(s, "shop", "../001")
+
+	if !errors.Is(name, project.ErrName) || !errors.Is(number, issue.ErrNumber) {
+		t.Errorf("Read = %v and %v, want %v and %v", name, number, project.ErrName, issue.ErrNumber)
+	}
+}
+
+// shop is a store that holds the project shop.
+func shop(t *testing.T) (*store.Store, string) {
+	t.Helper()
+	root := t.TempDir()
+	s := store.Open(root)
+	if err := project.Save(s, project.Project{Name: "shop", Repo: "git@example.com:team/shop.git", Stack: "laravel-php"}); err != nil {
+		t.Fatalf("project.Save = %v", err)
+	}
+	return s, root
+}
+
+func TestIssuesAreListedByNumber(t *testing.T) {
+	s, root := shop(t)
+	for _, number := range []string{"1000", "002", "999", "001"} {
+		if err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Issue " + number, State: issue.StateEntered}); err != nil {
+			t.Fatalf("Save = %v", err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "projects", "shop", "issues", "notes"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	issues, err := issue.List(s, "shop")
+
+	var got []string
+	for _, entry := range issues {
+		got = append(got, entry.Number)
+	}
+	if want := []string{"001", "002", "999", "1000"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("List = %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestIssuesOfAProjectWithoutIssuesAreNone(t *testing.T) {
+	s, _ := shop(t)
+
+	issues, err := issue.List(s, "shop")
+
+	if err != nil || len(issues) != 0 {
+		t.Errorf("List = %v, %v, want none and no error", issues, err)
+	}
+}
+
+func TestIssuesNeedAProjectTheStoreHolds(t *testing.T) {
+	s, _ := shop(t)
+
+	_, missing := issue.List(s, "blog")
+	_, name := issue.List(s, "../shop")
+
+	if !errors.Is(missing, project.ErrNoProject) || !errors.Is(name, project.ErrName) {
+		t.Errorf("List = %v and %v, want %v and %v", missing, name, project.ErrNoProject, project.ErrName)
+	}
+}
+
+func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
+	s, _ := shop(t)
+
+	first, err1 := issue.Add(s, "shop", "  Notes  ", "A page for notes.")
+	second, err2 := issue.Add(s, "shop", "Edit notes", "Notes can be changed.")
+
+	if err1 != nil || err2 != nil {
+		t.Fatalf("Add = %v, %v", err1, err2)
+	}
+	want := []issue.Issue{
+		{Number: "001", Title: "Notes", State: issue.StateEntered, Entered: first.Entered},
+		{Number: "002", Title: "Edit notes", State: issue.StateEntered, Entered: second.Entered},
+	}
+	got, err := issue.List(s, "shop")
+	if err != nil || !reflect.DeepEqual(got, want) || first.Entered.IsZero() {
+		t.Errorf("List = %+v, %v, want %+v with a time of entering", got, err, want)
+	}
+}
+
+func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
+	s, _ := shop(t)
+	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateMerged}); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+
+	if err != nil || entry.Number != "042" {
+		t.Errorf("Add = number %q, %v, want 042", entry.Number, err)
+	}
+}
+
+func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
+	s, root := shop(t)
+	description := "A page for notes.\n\n- with a title\n"
+
+	entry, err := issue.Add(s, "shop", "Notes", description)
+
+	got, readErr := os.ReadFile(filepath.Join(root, "projects", "shop", "issues", entry.Number, "issue.md"))
+	if err != nil || readErr != nil || string(got) != description {
+		t.Errorf("Add = %v, issue.md reads %q, %v, want %q", err, got, readErr, description)
+	}
+}
+
+func TestAddRefusesWhatSaysNothing(t *testing.T) {
+	s, root := shop(t)
+
+	_, empty := issue.Add(s, "shop", "  ", "A page for notes.")
+	_, lines := issue.Add(s, "shop", "Notes\nand more", "A page for notes.")
+	_, nothing := issue.Add(s, "shop", "Notes", " \n ")
+
+	if !errors.Is(empty, issue.ErrTitle) || !errors.Is(lines, issue.ErrTitle) || !errors.Is(nothing, issue.ErrDescription) {
+		t.Errorf("Add = %v, %v and %v, want %v twice and %v", empty, lines, nothing, issue.ErrTitle, issue.ErrDescription)
+	}
+	if _, err := os.Stat(filepath.Join(root, "projects", "shop", "issues")); err == nil {
+		t.Error("an issue was written although every one was refused")
+	}
+}
+
+func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
+	s, _ := shop(t)
+
+	_, missing := issue.Add(s, "blog", "Notes", "A page for notes.")
+	_, name := issue.Add(s, "../shop", "Notes", "A page for notes.")
+
+	if !errors.Is(missing, project.ErrNoProject) || !errors.Is(name, project.ErrName) {
+		t.Errorf("Add = %v and %v, want %v and %v", missing, name, project.ErrNoProject, project.ErrName)
+	}
+}
+
+func TestDescriptionIsReadBackAsWritten(t *testing.T) {
+	s, _ := shop(t)
+	want := "A page for notes.\n\n- with a title\n"
+	entry, err := issue.Add(s, "shop", "Notes", want)
+	if err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+
+	got, err := issue.Description(s, "shop", entry.Number)
+
+	if err != nil || got != want {
+		t.Errorf("Description = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestDescriptionNeedsAnIssueTheProjectHolds(t *testing.T) {
+	s, _ := shop(t)
+
+	_, missing := issue.Description(s, "shop", "007")
+	_, name := issue.Description(s, "../shop", "001")
+	_, number := issue.Description(s, "shop", "../001")
+
+	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(name, project.ErrName) || !errors.Is(number, issue.ErrNumber) {
+		t.Errorf("Description = %v, %v and %v, want %v, %v and %v",
+			missing, name, number, issue.ErrNoIssue, project.ErrName, issue.ErrNumber)
+	}
+}
+
+// sketch writes a file sketch.txt with the given content into a folder of its own and returns its path.
+func sketch(t *testing.T, content string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "sketch.txt")
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestAddInputCopiesTheDocumentToTheIssue(t *testing.T) {
+	s, root := shop(t)
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	if err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+	file := sketch(t, "a box")
+
+	if err := issue.AddInput(s, "shop", entry.Number, file); err != nil {
+		t.Fatalf("AddInput = %v", err)
+	}
+
+	dir, _ := issue.InputDir(s, "shop", entry.Number)
+	got, err := os.ReadFile(filepath.Join(dir, "sketch.txt"))
+	if want := filepath.Join(root, "projects", "shop", "issues", "001", "input"); err != nil || string(got) != "a box" || dir != want {
+		t.Errorf("the document reads %q, %v in %s, want %q in %s", got, err, dir, "a box", want)
+	}
+	if original, _ := os.ReadFile(file); string(original) != "a box" {
+		t.Error("the original file was changed")
+	}
+}
+
+func TestAddInputRefusesASecondDocumentOfTheSameName(t *testing.T) {
+	s, _ := shop(t)
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	if err := issue.AddInput(s, "shop", entry.Number, sketch(t, "a box")); err != nil {
+		t.Fatalf("AddInput = %v", err)
+	}
+
+	err := issue.AddInput(s, "shop", entry.Number, sketch(t, "a circle"))
+
+	dir, _ := issue.InputDir(s, "shop", entry.Number)
+	kept, _ := os.ReadFile(filepath.Join(dir, "sketch.txt"))
+	if !errors.Is(err, issue.ErrInputExists) || string(kept) != "a box" {
+		t.Errorf("AddInput = %v with the document %q, want %v and the first document kept", err, kept, issue.ErrInputExists)
+	}
+}
+
+func TestAddInputRefusesWhatIsNoFile(t *testing.T) {
+	s, _ := shop(t)
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+
+	folder := issue.AddInput(s, "shop", entry.Number, t.TempDir())
+	missing := issue.AddInput(s, "shop", entry.Number, filepath.Join(t.TempDir(), "no-such-file.txt"))
+
+	if !errors.Is(folder, issue.ErrInput) || !errors.Is(missing, os.ErrNotExist) {
+		t.Errorf("AddInput = %v for a folder and %v for a missing file, want %v and a file that does not exist", folder, missing, issue.ErrInput)
+	}
+}
+
+func TestAddInputNeedsAnIssueTheProjectHolds(t *testing.T) {
+	s, root := shop(t)
+	file := sketch(t, "a box")
+
+	missing := issue.AddInput(s, "shop", "007", file)
+	name := issue.AddInput(s, "../shop", "001", file)
+	number := issue.AddInput(s, "shop", "../001", file)
+
+	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(name, project.ErrName) || !errors.Is(number, issue.ErrNumber) {
+		t.Errorf("AddInput = %v, %v and %v, want %v, %v and %v", missing, name, number, issue.ErrNoIssue, project.ErrName, issue.ErrNumber)
+	}
+	if _, err := os.Stat(filepath.Join(root, "projects", "shop", "issues")); err == nil {
+		t.Error("a folder was written although every call was refused")
+	}
+}
+
+func TestAddInputTakesADocumentOfUpToTenMegabytes(t *testing.T) {
+	s, _ := shop(t)
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	const limit = 10 << 20
+	atLimit, above := sketch(t, ""), sketch(t, "")
+	if err := os.Truncate(atLimit, limit); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Truncate(above, limit+1); err != nil {
+		t.Fatal(err)
+	}
+
+	tooLarge := issue.AddInput(s, "shop", entry.Number, above)
+	fits := issue.AddInput(s, "shop", entry.Number, atLimit)
+
+	if !errors.Is(tooLarge, issue.ErrInputTooLarge) || fits != nil {
+		t.Errorf("AddInput = %v for one byte above the limit and %v at the limit, want %v and no error", tooLarge, fits, issue.ErrInputTooLarge)
+	}
+}
+
+func TestSaveChecksEveryValue(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*issue.Issue)
+		want   error
+	}{
+		{"a number of 7 digits", func(i *issue.Issue) { i.Number = "1000000" }, issue.ErrNumber},
+		{"no title", func(i *issue.Issue) { i.Title = "" }, issue.ErrTitle},
+		{"a title of two lines", func(i *issue.Issue) { i.Title = "Notes\nand more" }, issue.ErrTitle},
+		{"a title with a space around it", func(i *issue.Issue) { i.Title = " Notes " }, issue.ErrTitle},
+		{"a title of 121 characters", func(i *issue.Issue) { i.Title = strings.Repeat("ä", 121) }, issue.ErrTitle},
+		{"no state", func(i *issue.Issue) { i.State = "" }, issue.ErrState},
+		{"a state that is none", func(i *issue.Issue) { i.State = "fertig" }, issue.ErrState},
+		{"a branch that is not one of Mosaic", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
+		{"a branch that starts with a hyphen", func(i *issue.Issue) { i.Branch = "--force" }, issue.ErrBranch},
+		{"a branch of 256 characters", func(i *issue.Issue) { i.Branch = "mosaic/001-" + strings.Repeat("a", 245) }, issue.ErrBranch},
+		{"a pull request without https", func(i *issue.Issue) { i.PullRequest = "http://example.com/pull/1" }, issue.ErrPullRequest},
+		{"a pull request that starts with a hyphen", func(i *issue.Issue) { i.PullRequest = "--repo=x" }, issue.ErrPullRequest},
+		{"a pull request with a space", func(i *issue.Issue) { i.PullRequest = "https://example.com/pull/1 --web" }, issue.ErrPullRequest},
+		{"a pull request of 256 characters", func(i *issue.Issue) { i.PullRequest = "https://" + strings.Repeat("a", 248) }, issue.ErrPullRequest},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		entry := issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered}
+		c.change(&entry)
+
+		err := issue.Save(store.Open(root), "shop", entry)
+
+		if entries, _ := os.ReadDir(root); !errors.Is(err, c.want) || len(entries) != 0 {
+			t.Errorf("%s: Save = %v with %d entries in the store, want %v and nothing written", c.name, err, len(entries), c.want)
+		}
+	}
+}
+
+func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
+	entry := issue.Issue{
+		Number:      "999999",
+		Title:       strings.Repeat("ä", 120),
+		State:       issue.StateBuilt,
+		Branch:      "mosaic/999999-" + strings.Repeat("a", 241),
+		PullRequest: "https://" + strings.Repeat("a", 247),
+	}
+
+	if err := issue.Save(store.Open(t.TempDir()), "shop", entry); err != nil {
+		t.Errorf("Save = %v, want the issue accepted", err)
+	}
+}
+
+func TestAddLimitsTheLengthOfTitleAndDescription(t *testing.T) {
+	s, _ := shop(t)
+
+	_, title := issue.Add(s, "shop", strings.Repeat("a", 121), "A page for notes.")
+	_, description := issue.Add(s, "shop", "Notes", strings.Repeat("ä", 100001))
+	longest, err := issue.Add(s, "shop", strings.Repeat("a", 120), strings.Repeat("ä", 100000))
+
+	if !errors.Is(title, issue.ErrTitle) || !errors.Is(description, issue.ErrDescription) || err != nil || longest.Number != "001" {
+		t.Errorf("Add = %v for a long title, %v for a long description and %v at the limits, want %v, %v and no error",
+			title, description, err, issue.ErrTitle, issue.ErrDescription)
+	}
+}
+
+func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
+	s, _ := shop(t)
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	for i := range 20 {
+		path := filepath.Join(t.TempDir(), fmt.Sprintf("sketch-%d.txt", i))
+		if err := os.WriteFile(path, []byte("a box"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := issue.AddInput(s, "shop", entry.Number, path); err != nil {
+			t.Fatalf("document %d: AddInput = %v", i+1, err)
+		}
+	}
+
+	err := issue.AddInput(s, "shop", entry.Number, sketch(t, "one too many"))
+
+	if !errors.Is(err, issue.ErrInputCount) {
+		t.Errorf("AddInput = %v for the 21st document, want %v", err, issue.ErrInputCount)
+	}
+}
