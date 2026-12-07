@@ -1,11 +1,9 @@
 package store
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
-	"os"
 	"path/filepath"
 	"regexp"
 )
@@ -35,28 +33,20 @@ func (s *Store) SaveProject(p Project) error {
 	if !projectName.MatchString(p.Name) {
 		return ErrName
 	}
-	dir := s.projectDir(p.Name)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		return err
-	}
-	data, err := json.MarshalIndent(p, "", "    ")
-	if err != nil {
-		return err
-	}
-	return os.WriteFile(filepath.Join(dir, "project.json"), append(data, '\n'), 0o600)
+	return writeJSON(filepath.Join(s.projectDir(p.Name), "project.json"), p)
 }
 
 // Project reads the project of the given name.
 func (s *Store) Project(name string) (Project, error) {
 	var p Project
-	data, err := os.ReadFile(filepath.Join(s.projectDir(name), "project.json"))
+	if !projectName.MatchString(name) {
+		return p, ErrName
+	}
+	err := readJSON(filepath.Join(s.projectDir(name), "project.json"), &p)
 	if errors.Is(err, fs.ErrNotExist) {
 		return p, fmt.Errorf("%w: %s", ErrNoProject, name)
 	}
-	if err != nil {
-		return p, err
-	}
-	return p, json.Unmarshal(data, &p)
+	return p, err
 }
 
 // Projects reads every project, in the order of their names.

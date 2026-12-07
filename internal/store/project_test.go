@@ -148,3 +148,12 @@ func TestProjectsOfANewStoreAreNone(t *testing.T) {
 		t.Errorf("Projects = %v, %v, want none and no error", projects, err)
 	}
 }
+
+func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
+	s := store.Open(t.TempDir())
+	for _, name := range []string{"", "Shop", "../shop", "shop/x", "../../etc"} {
+		if _, err := s.Project(name); !errors.Is(err, store.ErrName) {
+			t.Errorf("name %q: Project = %v, want %v", name, err, store.ErrName)
+		}
+	}
+}
