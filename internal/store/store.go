@@ -27,8 +27,11 @@ func Open(root string) *Store {
 }
 
 // WorkDir is the project folder a run of the project works in.
-func (s *Store) WorkDir(project string) string {
-	return filepath.Join(s.root, "work", project)
+func (s *Store) WorkDir(project string) (string, error) {
+	if !projectName.MatchString(project) {
+		return "", ErrName
+	}
+	return filepath.Join(s.root, "work", project), nil
 }
 
 func (s *Store) projectDir(name string) string {

@@ -12,21 +12,29 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // ErrNoIssue is the error for an issue the project does not hold.
 var ErrNoIssue = errors.New("no such issue")
 
-// ErrNumber is the error for an issue number that is not a number of at least three digits.
-var ErrNumber = errors.New("an issue number has at least three digits and nothing else")
+// ErrNumber is the error for an issue number that is not a number of three to six digits.
+var ErrNumber = errors.New("an issue number has three to six digits and nothing else")
 
-var issueNumber = regexp.MustCompile(`^[0-9]{3,}$`)
+// ErrTitle is the error for a title that is empty, too long or has more than one line.
+var ErrTitle = errors.New("the title of an issue is one line of 1 to 120 characters")
 
-// ErrTitle is the error for a title that is empty or has more than one line.
-var ErrTitle = errors.New("the title of an issue is one line and not empty")
+// ErrDescription is the error for a description that is empty or too long.
+var ErrDescription = errors.New("the description of an issue has 1 to 100000 characters")
 
-// ErrDescription is the error for an issue that does not say what to build.
-var ErrDescription = errors.New("the description of an issue is not empty")
+// ErrState is the error for a state an issue cannot stand in.
+var ErrState = errors.New("an issue is entered, released, building, built, stuck, merged or closed")
+
+// ErrBranch is the error for a branch that is not one of Mosaic.
+var ErrBranch = errors.New("the branch of an issue is mosaic/<number>-<name> with small letters, digits and hyphens")
+
+// ErrPullRequest is the error for a pull request address that is no https address.
+var ErrPullRequest = errors.New("the pull request of an issue is an https address of at most 255 characters")
 
 // ErrInput is the error for a document that is not a file.
 var ErrInput = errors.New("a document of an issue is a file")
@@ -37,8 +45,27 @@ var ErrInputExists = errors.New("the issue has a document of this name")
 // ErrInputTooLarge is the error for a document above the limit of 10 MB.
 var ErrInputTooLarge = errors.New("a document of an issue has at most 10 MB")
 
-// maxInput is the size limit of one document in bytes. Documents end up in the Git of the project.
-const maxInput = 10 << 20
+// ErrInputCount is the error for one document more than an issue may have.
+var ErrInputCount = errors.New("an issue has at most 20 documents")
+
+var (
+	issueNumber = regexp.MustCompile(`^[0-9]{3,6}$`)
+	issueBranch = regexp.MustCompile(`^mosaic/[0-9]{3,6}-[a-z0-9-]+$`)
+	// Printable characters without a space: an address as GitHub prints it.
+	address = regexp.MustCompile(`^https://[!-~]+$`)
+)
+
+const (
+	// maxInput is the size limit of one document in bytes. Documents end up in the Git of the project.
+	maxInput = 10 << 20
+	// maxInputs is the highest count of documents of one issue.
+	maxInputs = 20
+	// maxTitle and maxDescription are the highest counts of characters.
+	maxTitle       = 120
+	maxDescription = 100000
+	// maxAddress is the highest count of characters of a branch and of a pull request address.
+	maxAddress = 255
+)
 
 // State is where an issue stands.
 type State string
@@ -60,6 +87,9 @@ const (
 	StateClosed State = "closed"
 )
 
+// states lists every state an issue can stand in.
+var states = []State{StateEntered, StateReleased, StateBuilding, StateBuilt, StateStuck, StateMerged, StateClosed}
+
 // Issue is one piece of work the developer wants built.
 type Issue struct {
 	Number      string    `json:"number"`
@@ -70,13 +100,39 @@ type Issue struct {
 	Entered     time.Time `json:"entered"`
 }
 
+// check checks every value of an issue.
+func (i Issue) check() error {
+	if !issueNumber.MatchString(i.Number) {
+		return ErrNumber
+	}
+	if !oneLine(i.Title, maxTitle) {
+		return ErrTitle
+	}
+	if !slices.Contains(states, i.State) {
+		return ErrState
+	}
+	if i.Branch != "" && (len(i.Branch) > maxAddress || !issueBranch.MatchString(i.Branch)) {
+		return ErrBranch
+	}
+	if i.PullRequest != "" && (len(i.PullRequest) > maxAddress || !address.MatchString(i.PullRequest)) {
+		return ErrPullRequest
+	}
+	return nil
+}
+
+// oneLine reports whether a text is not empty, has no space around it, no line break and at most max characters.
+func oneLine(text string, limit int) bool {
+	return text != "" && text == strings.TrimSpace(text) && !strings.ContainsAny(text, "\r\n") &&
+		utf8.RuneCountInString(text) <= limit
+}
+
 // AddIssue writes a new issue of a project down under the next number. It starts as entered.
 func (s *Store) AddIssue(project, title, description string) (Issue, error) {
 	title = strings.TrimSpace(title)
-	if title == "" || strings.ContainsAny(title, "\r\n") {
+	if !oneLine(title, maxTitle) {
 		return Issue{}, ErrTitle
 	}
-	if strings.TrimSpace(description) == "" {
+	if strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > maxDescription {
 		return Issue{}, ErrDescription
 	}
 	issues, err := s.Issues(project)
@@ -97,6 +153,9 @@ func (s *Store) AddIssue(project, title, description string) (Issue, error) {
 		State:   StateEntered,
 		Entered: time.Now().UTC().Truncate(time.Second),
 	}
+	if err := checkIssue(project, issue.Number); err != nil {
+		return Issue{}, err
+	}
 	if err := write(filepath.Join(s.issueDir(project, issue.Number), "issue.md"), []byte(description)); err != nil {
 		return Issue{}, err
 	}
@@ -105,7 +164,10 @@ func (s *Store) AddIssue(project, title, description string) (Issue, error) {
 
 // SaveIssue writes an issue of a project, new or changed.
 func (s *Store) SaveIssue(project string, issue Issue) error {
-	if err := checkIssue(project, issue.Number); err != nil {
+	if !projectName.MatchString(project) {
+		return ErrName
+	}
+	if err := issue.check(); err != nil {
 		return err
 	}
 	return writeJSON(filepath.Join(s.issueDir(project, issue.Number), "issue.json"), issue)
@@ -157,6 +219,13 @@ func (s *Store) AddInput(project, number, file string) error {
 	}
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return err
+	}
+	documents, err := os.ReadDir(dir)
+	if err != nil {
+		return err
+	}
+	if len(documents) >= maxInputs {
+		return ErrInputCount
 	}
 	source, err := os.Open(file)
 	if err != nil {

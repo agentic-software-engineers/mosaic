@@ -12,9 +12,31 @@ import (
 var ErrNoProject = errors.New("no such project")
 
 // ErrName is the error for a project name that cannot name a folder and containers.
-var ErrName = errors.New("a project name starts with a small letter and has only small letters, digits and hyphens")
+var ErrName = errors.New("a project name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
-var projectName = regexp.MustCompile(`^[a-z][a-z0-9-]*$`)
+// ErrRepo is the error for a repo address Git cannot be given safely.
+var ErrRepo = errors.New("a repo has 3 to 255 characters without spaces and does not start with a hyphen")
+
+// ErrStack is the error for a stack name that is none.
+var ErrStack = errors.New("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
+
+// ErrPorts is the error for ports that are no ports.
+var ErrPorts = errors.New("a project has at most 50 ports, each with a name of small letters, digits and underscores and a number from 1 to 65535")
+
+// ErrOptions is the error for options that cannot be passed on safely.
+var ErrOptions = errors.New("a project has at most 50 options, each with a name of small letters, digits and underscores and a value of 1 to 255 characters without spaces that does not start with a hyphen")
+
+var (
+	projectName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
+	// A name of a port or an option.
+	entryName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	// Printable characters without a space, the first of them no hyphen: safe as one argument of a command.
+	repoAddress = regexp.MustCompile(`^[!-,.-~][!-~]{2,254}$`)
+	optionValue = regexp.MustCompile(`^[!-,.-~][!-~]{0,254}$`)
+)
+
+// maxEntries is the highest count of ports and of options of a project.
+const maxEntries = 50
 
 // Project is one program Mosaic builds.
 type Project struct {
@@ -28,10 +50,40 @@ type Project struct {
 	Options map[string]string `json:"options,omitempty"`
 }
 
-// SaveProject writes a project, new or changed.
-func (s *Store) SaveProject(p Project) error {
+// check checks every value of a project.
+func (p Project) check() error {
 	if !projectName.MatchString(p.Name) {
 		return ErrName
+	}
+	if !repoAddress.MatchString(p.Repo) {
+		return ErrRepo
+	}
+	if !projectName.MatchString(p.Stack) {
+		return ErrStack
+	}
+	if len(p.Ports) > maxEntries {
+		return ErrPorts
+	}
+	for name, port := range p.Ports {
+		if !entryName.MatchString(name) || port < 1 || port > 65535 {
+			return ErrPorts
+		}
+	}
+	if len(p.Options) > maxEntries {
+		return ErrOptions
+	}
+	for name, value := range p.Options {
+		if !entryName.MatchString(name) || !optionValue.MatchString(value) {
+			return ErrOptions
+		}
+	}
+	return nil
+}
+
+// SaveProject writes a project, new or changed.
+func (s *Store) SaveProject(p Project) error {
+	if err := p.check(); err != nil {
+		return err
 	}
 	return writeJSON(filepath.Join(s.projectDir(p.Name), "project.json"), p)
 }
