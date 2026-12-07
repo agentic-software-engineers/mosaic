@@ -2,9 +2,11 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -155,5 +157,77 @@ func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
 		if _, err := s.Project(name); !errors.Is(err, store.ErrName) {
 			t.Errorf("name %q: Project = %v, want %v", name, err, store.ErrName)
 		}
+	}
+}
+
+// valid is a project that passes every check.
+func valid() store.Project {
+	return store.Project{
+		Name:    "shop",
+		Repo:    "git@example.com:team/shop.git",
+		Stack:   "laravel-php",
+		Ports:   map[string]int{"app": 10001},
+		Options: map[string]string{"kit": "react"},
+	}
+}
+
+// many is a list of the given count of entries with valid names.
+func many[V any](count int, value V) map[string]V {
+	entries := make(map[string]V, count)
+	for i := range count {
+		entries[fmt.Sprintf("entry_%d", i)] = value
+	}
+	return entries
+}
+
+func TestSaveProjectChecksEveryValue(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*store.Project)
+		want   error
+	}{
+		{"a name of 41 characters", func(p *store.Project) { p.Name = strings.Repeat("a", 41) }, store.ErrName},
+		{"no repo", func(p *store.Project) { p.Repo = "" }, store.ErrRepo},
+		{"a repo of 2 characters", func(p *store.Project) { p.Repo = "ab" }, store.ErrRepo},
+		{"a repo of 256 characters", func(p *store.Project) { p.Repo = strings.Repeat("a", 256) }, store.ErrRepo},
+		{"a repo with a space", func(p *store.Project) { p.Repo = "team/shop --upload-pack=x" }, store.ErrRepo},
+		{"a repo that starts with a hyphen", func(p *store.Project) { p.Repo = "--upload-pack=x" }, store.ErrRepo},
+		{"a repo with a line break", func(p *store.Project) { p.Repo = "team/shop\nx" }, store.ErrRepo},
+		{"no stack", func(p *store.Project) { p.Stack = "" }, store.ErrStack},
+		{"a stack with a capital letter", func(p *store.Project) { p.Stack = "Laravel" }, store.ErrStack},
+		{"a port of 0", func(p *store.Project) { p.Ports["app"] = 0 }, store.ErrPorts},
+		{"a port of 65536", func(p *store.Project) { p.Ports["app"] = 65536 }, store.ErrPorts},
+		{"a port with a name that is none", func(p *store.Project) { p.Ports["APP PORT"] = 10002 }, store.ErrPorts},
+		{"51 ports", func(p *store.Project) { p.Ports = many(51, 10001) }, store.ErrPorts},
+		{"an option without a value", func(p *store.Project) { p.Options["kit"] = "" }, store.ErrOptions},
+		{"an option that starts with a hyphen", func(p *store.Project) { p.Options["kit"] = "--force" }, store.ErrOptions},
+		{"an option with a space", func(p *store.Project) { p.Options["kit"] = "react blank" }, store.ErrOptions},
+		{"an option of 256 characters", func(p *store.Project) { p.Options["kit"] = strings.Repeat("a", 256) }, store.ErrOptions},
+		{"an option with a name that is none", func(p *store.Project) { p.Options["Kit-Name"] = "react" }, store.ErrOptions},
+		{"51 options", func(p *store.Project) { p.Options = many(51, "x") }, store.ErrOptions},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		p := valid()
+		c.change(&p)
+
+		err := store.Open(root).SaveProject(p)
+
+		if entries, _ := os.ReadDir(root); !errors.Is(err, c.want) || len(entries) != 0 {
+			t.Errorf("%s: SaveProject = %v with %d entries in the store, want %v and nothing written", c.name, err, len(entries), c.want)
+		}
+	}
+}
+
+func TestSaveProjectTakesTheLongestValuesThatAreAllowed(t *testing.T) {
+	p := valid()
+	p.Name = strings.Repeat("a", 40)
+	p.Repo = strings.Repeat("a", 255)
+	p.Stack = strings.Repeat("a", 40)
+	p.Ports = many(50, 65535)
+	p.Options = many(50, strings.Repeat("a", 255))
+
+	if err := store.Open(t.TempDir()).SaveProject(p); err != nil {
+		t.Errorf("SaveProject = %v, want the project accepted", err)
 	}
 }

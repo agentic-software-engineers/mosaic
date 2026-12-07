@@ -2,9 +2,11 @@ package store_test
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -351,5 +353,86 @@ func TestAddInputTakesADocumentOfUpToTenMegabytes(t *testing.T) {
 
 	if !errors.Is(tooLarge, store.ErrInputTooLarge) || fits != nil {
 		t.Errorf("AddInput = %v for one byte above the limit and %v at the limit, want %v and no error", tooLarge, fits, store.ErrInputTooLarge)
+	}
+}
+
+func TestSaveIssueChecksEveryValue(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*store.Issue)
+		want   error
+	}{
+		{"a number of 7 digits", func(i *store.Issue) { i.Number = "1000000" }, store.ErrNumber},
+		{"no title", func(i *store.Issue) { i.Title = "" }, store.ErrTitle},
+		{"a title of two lines", func(i *store.Issue) { i.Title = "Notes\nand more" }, store.ErrTitle},
+		{"a title with a space around it", func(i *store.Issue) { i.Title = " Notes " }, store.ErrTitle},
+		{"a title of 121 characters", func(i *store.Issue) { i.Title = strings.Repeat("ä", 121) }, store.ErrTitle},
+		{"no state", func(i *store.Issue) { i.State = "" }, store.ErrState},
+		{"a state that is none", func(i *store.Issue) { i.State = "fertig" }, store.ErrState},
+		{"a branch that is not one of Mosaic", func(i *store.Issue) { i.Branch = "main" }, store.ErrBranch},
+		{"a branch that starts with a hyphen", func(i *store.Issue) { i.Branch = "--force" }, store.ErrBranch},
+		{"a branch of 256 characters", func(i *store.Issue) { i.Branch = "mosaic/001-" + strings.Repeat("a", 245) }, store.ErrBranch},
+		{"a pull request without https", func(i *store.Issue) { i.PullRequest = "http://example.com/pull/1" }, store.ErrPullRequest},
+		{"a pull request that starts with a hyphen", func(i *store.Issue) { i.PullRequest = "--repo=x" }, store.ErrPullRequest},
+		{"a pull request with a space", func(i *store.Issue) { i.PullRequest = "https://example.com/pull/1 --web" }, store.ErrPullRequest},
+		{"a pull request of 256 characters", func(i *store.Issue) { i.PullRequest = "https://" + strings.Repeat("a", 248) }, store.ErrPullRequest},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		issue := store.Issue{Number: "001", Title: "Notes", State: store.StateEntered}
+		c.change(&issue)
+
+		err := store.Open(root).SaveIssue("shop", issue)
+
+		if entries, _ := os.ReadDir(root); !errors.Is(err, c.want) || len(entries) != 0 {
+			t.Errorf("%s: SaveIssue = %v with %d entries in the store, want %v and nothing written", c.name, err, len(entries), c.want)
+		}
+	}
+}
+
+func TestSaveIssueTakesTheLongestValuesThatAreAllowed(t *testing.T) {
+	issue := store.Issue{
+		Number:      "999999",
+		Title:       strings.Repeat("ä", 120),
+		State:       store.StateBuilt,
+		Branch:      "mosaic/999999-" + strings.Repeat("a", 241),
+		PullRequest: "https://" + strings.Repeat("a", 247),
+	}
+
+	if err := store.Open(t.TempDir()).SaveIssue("shop", issue); err != nil {
+		t.Errorf("SaveIssue = %v, want the issue accepted", err)
+	}
+}
+
+func TestAddIssueLimitsTheLengthOfTitleAndDescription(t *testing.T) {
+	s, _ := shop(t)
+
+	_, title := s.AddIssue("shop", strings.Repeat("a", 121), "A page for notes.")
+	_, description := s.AddIssue("shop", "Notes", strings.Repeat("ä", 100001))
+	longest, err := s.AddIssue("shop", strings.Repeat("a", 120), strings.Repeat("ä", 100000))
+
+	if !errors.Is(title, store.ErrTitle) || !errors.Is(description, store.ErrDescription) || err != nil || longest.Number != "001" {
+		t.Errorf("AddIssue = %v for a long title, %v for a long description and %v at the limits, want %v, %v and no error",
+			title, description, err, store.ErrTitle, store.ErrDescription)
+	}
+}
+
+func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
+	s, _ := shop(t)
+	issue, _ := s.AddIssue("shop", "Notes", "A page for notes.")
+	for i := range 20 {
+		path := filepath.Join(t.TempDir(), fmt.Sprintf("sketch-%d.txt", i))
+		if err := os.WriteFile(path, []byte("a box"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AddInput("shop", issue.Number, path); err != nil {
+			t.Fatalf("document %d: AddInput = %v", i+1, err)
+		}
+	}
+
+	err := s.AddInput("shop", issue.Number, sketch(t, "one too many"))
+
+	if !errors.Is(err, store.ErrInputCount) {
+		t.Errorf("AddInput = %v for the 21st document, want %v", err, store.ErrInputCount)
 	}
 }
