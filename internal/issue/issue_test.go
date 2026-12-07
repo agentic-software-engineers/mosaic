@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -436,5 +437,30 @@ func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
 
 	if !errors.Is(err, issue.ErrInputCount) {
 		t.Errorf("AddInput = %v for the 21st document, want %v", err, issue.ErrInputCount)
+	}
+}
+
+func TestEveryErrorOfAnIssueHasItsKind(t *testing.T) {
+	kinds := map[error]error{
+		issue.ErrNoIssue:       fault.ErrNotExist,
+		issue.ErrNumber:        fault.ErrInvalid,
+		issue.ErrTitle:         fault.ErrInvalid,
+		issue.ErrDescription:   fault.ErrInvalid,
+		issue.ErrState:         fault.ErrInvalid,
+		issue.ErrBranch:        fault.ErrInvalid,
+		issue.ErrPullRequest:   fault.ErrInvalid,
+		issue.ErrInput:         fault.ErrInvalid,
+		issue.ErrInputCount:    fault.ErrInvalid,
+		issue.ErrInputExists:   fault.ErrExists,
+		issue.ErrInputTooLarge: fault.ErrTooLarge,
+	}
+	for err, kind := range kinds {
+		if !errors.Is(err, kind) {
+			t.Errorf("%q is not of the kind %q", err, kind)
+		}
+	}
+	s, _ := shop(t)
+	if _, err := issue.Read(s, "shop", "007"); !errors.Is(err, fault.ErrNotExist) {
+		t.Errorf("Read of a missing issue = %v, want an error of the kind %q", err, fault.ErrNotExist)
 	}
 }

@@ -16,42 +16,43 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // ErrNoIssue is the error for an issue the project does not hold.
-var ErrNoIssue = errors.New("no such issue")
+var ErrNoIssue = fault.NotExist("no such issue")
 
 // ErrNumber is the error for an issue number that is not a number of three to six digits.
-var ErrNumber = errors.New("an issue number has three to six digits and nothing else")
+var ErrNumber = fault.Invalid("an issue number has three to six digits and nothing else")
 
 // ErrTitle is the error for a title that is empty, too long or has more than one line.
-var ErrTitle = errors.New("the title of an issue is one line of 1 to 120 characters")
+var ErrTitle = fault.Invalid("the title of an issue is one line of 1 to 120 characters")
 
 // ErrDescription is the error for a description that is empty or too long.
-var ErrDescription = errors.New("the description of an issue has 1 to 100000 characters")
+var ErrDescription = fault.Invalid("the description of an issue has 1 to 100000 characters")
 
 // ErrState is the error for a state an issue cannot stand in.
-var ErrState = errors.New("an issue is entered, released, building, built, stuck, merged or closed")
+var ErrState = fault.Invalid("an issue is entered, released, building, built, stuck, merged or closed")
 
 // ErrBranch is the error for a branch that is not one of Mosaic.
-var ErrBranch = errors.New("the branch of an issue is mosaic/<number>-<name> with small letters, digits and hyphens")
+var ErrBranch = fault.Invalid("the branch of an issue is mosaic/<number>-<name> with small letters, digits and hyphens")
 
 // ErrPullRequest is the error for a pull request address that is no https address.
-var ErrPullRequest = errors.New("the pull request of an issue is an https address of at most 255 characters")
+var ErrPullRequest = fault.Invalid("the pull request of an issue is an https address of at most 255 characters")
 
 // ErrInput is the error for a document that is not a file.
-var ErrInput = errors.New("a document of an issue is a file")
+var ErrInput = fault.Invalid("a document of an issue is a file")
 
 // ErrInputExists is the error for a second document of the same name.
-var ErrInputExists = errors.New("the issue has a document of this name")
+var ErrInputExists = fault.Exists("the issue has a document of this name")
 
 // ErrInputTooLarge is the error for a document above the limit of 10 MB.
-var ErrInputTooLarge = errors.New("a document of an issue has at most 10 MB")
+var ErrInputTooLarge = fault.TooLarge("a document of an issue has at most 10 MB")
 
 // ErrInputCount is the error for one document more than an issue may have.
-var ErrInputCount = errors.New("an issue has at most 20 documents")
+var ErrInputCount = fault.Invalid("an issue has at most 20 documents")
 
 var (
 	issueNumber = regexp.MustCompile(`^[0-9]{3,6}$`)

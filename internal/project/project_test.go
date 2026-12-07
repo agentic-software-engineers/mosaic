@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -253,5 +254,24 @@ func TestDirAndWorkDirRefuseANameThatCannotNameAFolder(t *testing.T) {
 			t.Errorf("name %q: Dir = %q, %v and WorkDir = %q, %v, want no folder and %v for both",
 				name, dir, dirErr, work, workErr, project.ErrName)
 		}
+	}
+}
+
+func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
+	kinds := map[error]error{
+		project.ErrNoProject: fault.ErrNotExist,
+		project.ErrName:      fault.ErrInvalid,
+		project.ErrRepo:      fault.ErrInvalid,
+		project.ErrStack:     fault.ErrInvalid,
+		project.ErrPorts:     fault.ErrInvalid,
+		project.ErrOptions:   fault.ErrInvalid,
+	}
+	for err, kind := range kinds {
+		if !errors.Is(err, kind) {
+			t.Errorf("%q is not of the kind %q", err, kind)
+		}
+	}
+	if _, err := project.Read(store.Open(t.TempDir()), "shop"); !errors.Is(err, fault.ErrNotExist) {
+		t.Errorf("Read of a missing project = %v, want an error of the kind %q", err, fault.ErrNotExist)
 	}
 }

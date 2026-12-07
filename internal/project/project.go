@@ -8,26 +8,27 @@ import (
 	"io/fs"
 	"regexp"
 
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // ErrNoProject is the error for a project the store does not hold.
-var ErrNoProject = errors.New("no such project")
+var ErrNoProject = fault.NotExist("no such project")
 
 // ErrName is the error for a project name that cannot name a folder and containers.
-var ErrName = errors.New("a project name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
+var ErrName = fault.Invalid("a project name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
 // ErrRepo is the error for a repo address Git cannot be given safely.
-var ErrRepo = errors.New("a repo has 3 to 255 characters without spaces and does not start with a hyphen")
+var ErrRepo = fault.Invalid("a repo has 3 to 255 characters without spaces and does not start with a hyphen")
 
 // ErrStack is the error for a stack name that is none.
-var ErrStack = errors.New("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
+var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
 // ErrPorts is the error for ports that are no ports.
-var ErrPorts = errors.New("a project has at most 50 ports, each with a name of small letters, digits and underscores and a number from 1 to 65535")
+var ErrPorts = fault.Invalid("a project has at most 50 ports, each with a name of small letters, digits and underscores and a number from 1 to 65535")
 
 // ErrOptions is the error for options that cannot be passed on safely.
-var ErrOptions = errors.New("a project has at most 50 options, each with a name of small letters, digits and underscores and a value of 1 to 255 characters without spaces that does not start with a hyphen")
+var ErrOptions = fault.Invalid("a project has at most 50 options, each with a name of small letters, digits and underscores and a value of 1 to 255 characters without spaces that does not start with a hyphen")
 
 var (
 	projectName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
