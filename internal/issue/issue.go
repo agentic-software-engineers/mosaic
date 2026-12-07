@@ -37,7 +37,7 @@ var ErrDescription = fault.Invalid("the description of an issue has 1 to 100000 
 var ErrState = fault.Invalid("an issue is entered, released, building, built, stuck, merged or closed")
 
 // ErrBranch is the error for a branch that is not one of Mosaic.
-var ErrBranch = fault.Invalid("the branch of an issue is mosaic/<number>-<name> with small letters, digits and hyphens")
+var ErrBranch = fault.Invalid("the branch of an issue is mosaic/<type>/<number>-<name>, the type one of Conventional Commits")
 
 // ErrPullRequest is the error for a pull request address that is no https address.
 var ErrPullRequest = fault.Invalid("the pull request of an issue is an https address of at most 255 characters")
@@ -56,7 +56,9 @@ var ErrInputCount = fault.Invalid("an issue has at most 20 documents")
 
 var (
 	issueNumber = regexp.MustCompile(`^[0-9]{3,6}$`)
-	issueBranch = regexp.MustCompile(`^mosaic/[0-9]{3,6}-[a-z0-9-]+$`)
+	// The types are the ones of Conventional Commits.
+	issueBranch = regexp.MustCompile(
+		`^mosaic/(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)/[0-9]{3,6}-[a-z0-9-]+$`)
 	// Printable characters without a space: an address as GitHub prints it.
 	address = regexp.MustCompile(`^https://[!-~]+$`)
 )
@@ -117,10 +119,30 @@ func (i Issue) Check() error {
 	if !slices.Contains(states, i.State) {
 		return ErrState
 	}
-	if i.Branch != "" && (len(i.Branch) > maxAddress || !issueBranch.MatchString(i.Branch)) {
+	if i.Branch != "" {
+		if err := CheckBranch(i.Branch); err != nil {
+			return err
+		}
+	}
+	if i.PullRequest != "" {
+		if err := CheckPullRequest(i.PullRequest); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// CheckBranch checks that a branch is one of Mosaic.
+func CheckBranch(branch string) error {
+	if len(branch) > maxAddress || !issueBranch.MatchString(branch) {
 		return ErrBranch
 	}
-	if i.PullRequest != "" && (len(i.PullRequest) > maxAddress || !address.MatchString(i.PullRequest)) {
+	return nil
+}
+
+// CheckPullRequest checks that the address of a pull request is an https address.
+func CheckPullRequest(pullRequest string) error {
+	if len(pullRequest) > maxAddress || !address.MatchString(pullRequest) {
 		return ErrPullRequest
 	}
 	return nil
@@ -159,7 +181,7 @@ func Add(s *store.Store, projectName, title, description string) (Issue, error) 
 		State:   StateEntered,
 		Entered: time.Now().UTC().Truncate(time.Second),
 	}
-	folder, err := dir(s, projectName, issue.Number)
+	folder, err := Dir(s, projectName, issue.Number)
 	if err != nil {
 		return Issue{}, err
 	}
@@ -174,7 +196,7 @@ func Save(s *store.Store, projectName string, issue Issue) error {
 	if err := issue.Check(); err != nil {
 		return err
 	}
-	folder, err := dir(s, projectName, issue.Number)
+	folder, err := Dir(s, projectName, issue.Number)
 	if err != nil {
 		return err
 	}
@@ -184,7 +206,7 @@ func Save(s *store.Store, projectName string, issue Issue) error {
 // Read reads one issue of a project.
 func Read(s *store.Store, projectName, number string) (Issue, error) {
 	var issue Issue
-	folder, err := dir(s, projectName, number)
+	folder, err := Dir(s, projectName, number)
 	if err != nil {
 		return issue, err
 	}
@@ -197,7 +219,7 @@ func Read(s *store.Store, projectName, number string) (Issue, error) {
 
 // Description reads what the developer wrote about an issue.
 func Description(s *store.Store, projectName, number string) (string, error) {
-	folder, err := dir(s, projectName, number)
+	folder, err := Dir(s, projectName, number)
 	if err != nil {
 		return "", err
 	}
@@ -256,7 +278,7 @@ func AddInput(s *store.Store, projectName, number, file string) error {
 
 // InputDir is the folder of the documents of an issue. It exists only when the issue has some.
 func InputDir(s *store.Store, projectName, number string) (string, error) {
-	folder, err := dir(s, projectName, number)
+	folder, err := Dir(s, projectName, number)
 	if err != nil {
 		return "", err
 	}
@@ -298,8 +320,8 @@ func List(s *store.Store, projectName string) ([]Issue, error) {
 	return issues, nil
 }
 
-// dir is the folder of an issue in the store. It checks the name of the project and the number of the issue.
-func dir(s *store.Store, projectName, number string) (string, error) {
+// Dir is the folder of an issue in the store. It checks the name of the project and the number of the issue.
+func Dir(s *store.Store, projectName, number string) (string, error) {
 	folder, err := project.Dir(s, projectName)
 	if err != nil {
 		return "", err
