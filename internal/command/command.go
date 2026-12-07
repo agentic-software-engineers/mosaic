@@ -7,8 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
+
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 )
+
+// ErrUnsafeValue is the error for a value from outside that a program would read as a switch.
+var ErrUnsafeValue = fault.Invalid("a value given to a program is not empty and does not start with a hyphen")
 
 // Command is one program to run.
 type Command struct {
@@ -24,6 +30,19 @@ type Command struct {
 
 func (c Command) String() string {
 	return strings.Join(append([]string{c.Name}, c.Args...), " ")
+}
+
+// WithValues is the command with values from outside added behind its arguments. Args holds what Mosaic itself
+// wrote; everything that comes from outside goes through here. A value that is empty or starts with a hyphen is
+// refused.
+func (c Command) WithValues(values ...string) (Command, error) {
+	for _, value := range values {
+		if value == "" || value[0] == '-' {
+			return Command{}, fmt.Errorf("%w: %q", ErrUnsafeValue, value)
+		}
+	}
+	c.Args = append(slices.Clone(c.Args), values...)
+	return c, nil
 }
 
 // Runner runs a command and waits until the program ends. No error means exit code 0.

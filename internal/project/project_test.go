@@ -1,0 +1,277 @@
+package project_test
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/store"
+)
+
+func TestSaveWritesItsFile(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	p := project.Project{
+		Name:    "shop",
+		Repo:    "git@example.com:team/shop.git",
+		Stack:   "laravel-php",
+		Ports:   map[string]int{"app": 10001},
+		Options: map[string]string{"kit": "react"},
+	}
+
+	if err := project.Save(s, p); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	want := `{
+    "name": "shop",
+    "repo": "git@example.com:team/shop.git",
+    "stack": "laravel-php",
+    "ports": {
+        "app": 10001
+    },
+    "options": {
+        "kit": "react"
+    }
+}
+`
+	got, err := os.ReadFile(filepath.Join(root, "projects", "shop", "project.json"))
+	if err != nil || string(got) != want {
+		t.Errorf("project.json reads %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestSaveLeavesOutEmptyLists(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+
+	if err := project.Save(s, project.Project{Name: "tool", Repo: "git@example.com:team/tool.git", Stack: "rust"}); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	want := `{
+    "name": "tool",
+    "repo": "git@example.com:team/tool.git",
+    "stack": "rust"
+}
+`
+	got, err := os.ReadFile(filepath.Join(root, "projects", "tool", "project.json"))
+	if err != nil || string(got) != want {
+		t.Errorf("project.json reads %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestProjectIsReadBackAsSaved(t *testing.T) {
+	s := store.Open(t.TempDir())
+	want := project.Project{
+		Name:    "shop",
+		Repo:    "git@example.com:team/shop.git",
+		Stack:   "laravel-php",
+		Ports:   map[string]int{"app": 10001, "vite": 10002},
+		Options: map[string]string{"kit": "react"},
+	}
+	if err := project.Save(s, want); err != nil {
+		t.Fatalf("Save = %v", err)
+	}
+
+	got, err := project.Read(s, "shop")
+
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, want)
+	}
+}
+
+func TestProjectThatIsMissingIsNamedSo(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	_, err := project.Read(s, "shop")
+
+	if !errors.Is(err, project.ErrNoProject) || err.Error() != "no such project: shop" {
+		t.Errorf("Read = %v, want %q", err, "no such project: shop")
+	}
+}
+
+func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	for _, name := range []string{"", "Shop", "shop 2", "2shop", "../shop", "shop/x"} {
+		err := project.Save(s, project.Project{Name: name, Repo: "git@example.com:team/shop.git", Stack: "laravel-php"})
+
+		if !errors.Is(err, project.ErrName) {
+			t.Errorf("name %q: Save = %v, want %v", name, err, project.ErrName)
+		}
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Errorf("the store holds %d entries, want nothing written", len(entries))
+	}
+}
+
+func TestProjectNameMayHaveSmallLettersDigitsAndHyphens(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "git@example.com:team/shop.git", Stack: "laravel-php"}); err != nil {
+		t.Errorf("Save = %v, want the name shop-2 accepted", err)
+	}
+}
+
+func TestProjectsAreListedByName(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	for _, name := range []string{"shop", "blog"} {
+		if err := project.Save(s, project.Project{Name: name, Repo: "git@example.com:team/" + name + ".git", Stack: "laravel-php"}); err != nil {
+			t.Fatalf("Save = %v", err)
+		}
+	}
+	if err := os.MkdirAll(filepath.Join(root, "projects", "empty"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	projects, err := project.List(s)
+
+	var got []string
+	for _, p := range projects {
+		got = append(got, p.Name)
+	}
+	if want := []string{"blog", "shop"}; err != nil || !reflect.DeepEqual(got, want) {
+		t.Errorf("List = %v, %v, want %v", got, err, want)
+	}
+}
+
+func TestProjectsOfANewStoreAreNone(t *testing.T) {
+	s := store.Open(filepath.Join(t.TempDir(), "not-yet-there"))
+
+	projects, err := project.List(s)
+
+	if err != nil || len(projects) != 0 {
+		t.Errorf("List = %v, %v, want none and no error", projects, err)
+	}
+}
+
+func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
+	s := store.Open(t.TempDir())
+	for _, name := range []string{"", "Shop", "../shop", "shop/x", "../../etc"} {
+		if _, err := project.Read(s, name); !errors.Is(err, project.ErrName) {
+			t.Errorf("name %q: Read = %v, want %v", name, err, project.ErrName)
+		}
+	}
+}
+
+// valid is a project that passes every check.
+func valid() project.Project {
+	return project.Project{
+		Name:    "shop",
+		Repo:    "git@example.com:team/shop.git",
+		Stack:   "laravel-php",
+		Ports:   map[string]int{"app": 10001},
+		Options: map[string]string{"kit": "react"},
+	}
+}
+
+// many is a list of the given count of entries with valid names.
+func many[V any](count int, value V) map[string]V {
+	entries := make(map[string]V, count)
+	for i := range count {
+		entries[fmt.Sprintf("entry_%d", i)] = value
+	}
+	return entries
+}
+
+func TestSaveChecksEveryValue(t *testing.T) {
+	cases := []struct {
+		name   string
+		change func(*project.Project)
+		want   error
+	}{
+		{"a name of 41 characters", func(p *project.Project) { p.Name = strings.Repeat("a", 41) }, project.ErrName},
+		{"no repo", func(p *project.Project) { p.Repo = "" }, project.ErrRepo},
+		{"a repo of 2 characters", func(p *project.Project) { p.Repo = "ab" }, project.ErrRepo},
+		{"a repo of 256 characters", func(p *project.Project) { p.Repo = strings.Repeat("a", 256) }, project.ErrRepo},
+		{"a repo with a space", func(p *project.Project) { p.Repo = "team/shop --upload-pack=x" }, project.ErrRepo},
+		{"a repo that starts with a hyphen", func(p *project.Project) { p.Repo = "--upload-pack=x" }, project.ErrRepo},
+		{"a repo with a line break", func(p *project.Project) { p.Repo = "team/shop\nx" }, project.ErrRepo},
+		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
+		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
+		{"a port of 0", func(p *project.Project) { p.Ports["app"] = 0 }, project.ErrPorts},
+		{"a port of 65536", func(p *project.Project) { p.Ports["app"] = 65536 }, project.ErrPorts},
+		{"a port with a name that is none", func(p *project.Project) { p.Ports["APP PORT"] = 10002 }, project.ErrPorts},
+		{"51 ports", func(p *project.Project) { p.Ports = many(51, 10001) }, project.ErrPorts},
+		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
+		{"an option that starts with a hyphen", func(p *project.Project) { p.Options["kit"] = "--force" }, project.ErrOptions},
+		{"an option with a space", func(p *project.Project) { p.Options["kit"] = "react blank" }, project.ErrOptions},
+		{"an option of 256 characters", func(p *project.Project) { p.Options["kit"] = strings.Repeat("a", 256) }, project.ErrOptions},
+		{"an option with a name that is none", func(p *project.Project) { p.Options["Kit-Name"] = "react" }, project.ErrOptions},
+		{"51 options", func(p *project.Project) { p.Options = many(51, "x") }, project.ErrOptions},
+	}
+	for _, c := range cases {
+		root := t.TempDir()
+		p := valid()
+		c.change(&p)
+
+		err := project.Save(store.Open(root), p)
+
+		if entries, _ := os.ReadDir(root); !errors.Is(err, c.want) || len(entries) != 0 {
+			t.Errorf("%s: Save = %v with %d entries in the store, want %v and nothing written", c.name, err, len(entries), c.want)
+		}
+	}
+}
+
+func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
+	p := valid()
+	p.Name = strings.Repeat("a", 40)
+	p.Repo = strings.Repeat("a", 255)
+	p.Stack = strings.Repeat("a", 40)
+	p.Ports = many(50, 65535)
+	p.Options = many(50, strings.Repeat("a", 255))
+
+	if err := project.Save(store.Open(t.TempDir()), p); err != nil {
+		t.Errorf("Save = %v, want the project accepted", err)
+	}
+}
+
+func TestWorkDirLiesInTheFolderOfTheStore(t *testing.T) {
+	root := t.TempDir()
+
+	got, err := project.WorkDir(store.Open(root), "shop")
+
+	if want := filepath.Join(root, "work", "shop"); err != nil || got != want {
+		t.Errorf("WorkDir = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestDirAndWorkDirRefuseANameThatCannotNameAFolder(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	for _, name := range []string{"", "../shop", "shop/x", "Shop"} {
+		dir, dirErr := project.Dir(s, name)
+		work, workErr := project.WorkDir(s, name)
+		if !errors.Is(dirErr, project.ErrName) || !errors.Is(workErr, project.ErrName) || dir != "" || work != "" {
+			t.Errorf("name %q: Dir = %q, %v and WorkDir = %q, %v, want no folder and %v for both",
+				name, dir, dirErr, work, workErr, project.ErrName)
+		}
+	}
+}
+
+func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
+	kinds := map[error]error{
+		project.ErrNoProject: fault.ErrNotExist,
+		project.ErrName:      fault.ErrInvalid,
+		project.ErrRepo:      fault.ErrInvalid,
+		project.ErrStack:     fault.ErrInvalid,
+		project.ErrPorts:     fault.ErrInvalid,
+		project.ErrOptions:   fault.ErrInvalid,
+	}
+	for err, kind := range kinds {
+		if !errors.Is(err, kind) {
+			t.Errorf("%q is not of the kind %q", err, kind)
+		}
+	}
+	if _, err := project.Read(store.Open(t.TempDir()), "shop"); !errors.Is(err, fault.ErrNotExist) {
+		t.Errorf("Read of a missing project = %v, want an error of the kind %q", err, fault.ErrNotExist)
+	}
+}

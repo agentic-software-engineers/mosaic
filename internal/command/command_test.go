@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 )
 
 func TestCommandReadsAsItIsTyped(t *testing.T) {
@@ -92,5 +94,38 @@ func TestOutputReturnsTheErrorOfTheProgram(t *testing.T) {
 
 	if !errors.Is(err, failed) || got != "partial" {
 		t.Errorf("Output = %q, %v, want %q and %v", got, err, "partial", failed)
+	}
+}
+
+func TestWithValuesAddsTheValuesBehindTheArguments(t *testing.T) {
+	clone := command.Command{Name: "git", Args: []string{"clone", "--quiet"}}
+
+	c, err := clone.WithValues("git@example.com:team/shop.git", "/work/shop")
+
+	if want := "git clone --quiet git@example.com:team/shop.git /work/shop"; err != nil || c.String() != want {
+		t.Errorf("WithValues = %q, %v, want %q", c.String(), err, want)
+	}
+	if want := []string{"clone", "--quiet"}; !reflect.DeepEqual(clone.Args, want) {
+		t.Errorf("the command the values were added to has the arguments %v, want it unchanged with %v", clone.Args, want)
+	}
+}
+
+func TestWithValuesRefusesWhatAProgramWouldReadAsASwitch(t *testing.T) {
+	clone := command.Command{Name: "git", Args: []string{"clone", "--quiet"}}
+
+	for _, value := range []string{"--upload-pack=touch /tmp/x", "-q", "-", ""} {
+		c, err := clone.WithValues("git@example.com:team/shop.git", value)
+
+		if !errors.Is(err, command.ErrUnsafeValue) || !errors.Is(err, fault.ErrInvalid) || c.Name != "" {
+			t.Errorf("value %q: WithValues = %q, %v, want no command and %v", value, c.String(), err, command.ErrUnsafeValue)
+		}
+	}
+}
+
+func TestWithValuesTakesAHyphenInsideAValue(t *testing.T) {
+	c, err := command.Command{Name: "git", Args: []string{"switch"}}.WithValues("mosaic/001-notes")
+
+	if err != nil || c.String() != "git switch mosaic/001-notes" {
+		t.Errorf("WithValues = %q, %v, want the value accepted", c.String(), err)
 	}
 }
