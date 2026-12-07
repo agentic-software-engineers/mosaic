@@ -62,6 +62,12 @@
           },
           {
             "context": "audit"
+          },
+          {
+            "context": "go-lint"
+          },
+          {
+            "context": "go-test"
           }
         ]
       }
