@@ -9,6 +9,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"os"
@@ -51,4 +52,30 @@ func folders(path string) ([]string, error) {
 		}
 	}
 	return names, nil
+}
+
+// writeJSON writes a value as a JSON file.
+func writeJSON(path string, value any) error {
+	data, err := json.MarshalIndent(value, "", "    ")
+	if err != nil {
+		return err
+	}
+	return write(path, append(data, '\n'))
+}
+
+// write writes a file and makes the folders above it.
+func write(path string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
+		return err
+	}
+	return os.WriteFile(path, data, 0o600)
+}
+
+// readJSON reads a JSON file into a value.
+func readJSON(path string, value any) error {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	return json.Unmarshal(data, value)
 }
