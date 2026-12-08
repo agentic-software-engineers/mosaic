@@ -123,9 +123,9 @@ func TestWithValuesRefusesWhatAProgramWouldReadAsASwitch(t *testing.T) {
 }
 
 func TestWithValuesTakesAHyphenInsideAValue(t *testing.T) {
-	c, err := command.Command{Name: "git", Args: []string{"switch"}}.WithValues("mosaic/001-notes")
+	c, err := command.Command{Name: "git", Args: []string{"switch"}}.WithValues("mosaic/feat/001-notes")
 
-	if err != nil || c.String() != "git switch mosaic/001-notes" {
+	if err != nil || c.String() != "git switch mosaic/feat/001-notes" {
 		t.Errorf("WithValues = %q, %v, want the value accepted", c.String(), err)
 	}
 }

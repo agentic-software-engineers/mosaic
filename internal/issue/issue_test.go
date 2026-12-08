@@ -64,7 +64,7 @@ func TestIssueIsReadBackAsSaved(t *testing.T) {
 		Number:      "001",
 		Title:       "Notes",
 		State:       issue.StateBuilt,
-		Branch:      "mosaic/001-notes",
+		Branch:      "mosaic/feat/001-notes",
 		PullRequest: "https://example.com/team/shop/pull/1",
 		Entered:     time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
 	}
@@ -374,7 +374,9 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a state that is none", func(i *issue.Issue) { i.State = "fertig" }, issue.ErrState},
 		{"a branch that is not one of Mosaic", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
 		{"a branch that starts with a hyphen", func(i *issue.Issue) { i.Branch = "--force" }, issue.ErrBranch},
-		{"a branch of 256 characters", func(i *issue.Issue) { i.Branch = "mosaic/001-" + strings.Repeat("a", 245) }, issue.ErrBranch},
+		{"a branch without a type", func(i *issue.Issue) { i.Branch = "mosaic/001-notes" }, issue.ErrBranch},
+		{"a branch with a type that is none", func(i *issue.Issue) { i.Branch = "mosaic/feature/001-notes" }, issue.ErrBranch},
+		{"a branch of 256 characters", func(i *issue.Issue) { i.Branch = "mosaic/feat/001-" + strings.Repeat("a", 240) }, issue.ErrBranch},
 		{"a pull request without https", func(i *issue.Issue) { i.PullRequest = "http://example.com/pull/1" }, issue.ErrPullRequest},
 		{"a pull request that starts with a hyphen", func(i *issue.Issue) { i.PullRequest = "--repo=x" }, issue.ErrPullRequest},
 		{"a pull request with a space", func(i *issue.Issue) { i.PullRequest = "https://example.com/pull/1 --web" }, issue.ErrPullRequest},
@@ -398,7 +400,7 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 		Number:      "999999",
 		Title:       strings.Repeat("ä", 120),
 		State:       issue.StateBuilt,
-		Branch:      "mosaic/999999-" + strings.Repeat("a", 241),
+		Branch:      "mosaic/refactor/999999-" + strings.Repeat("a", 232),
 		PullRequest: "https://" + strings.Repeat("a", 247),
 	}
 
