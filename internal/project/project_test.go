@@ -275,3 +275,33 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 		t.Errorf("Read of a missing project = %v, want an error of the kind %q", err, fault.ErrNotExist)
 	}
 }
+
+func TestTheRulesOfAProjectCanBeAskedFromOutside(t *testing.T) {
+	cases := []struct {
+		rule string
+		is   func(string) bool
+		text string
+		want bool
+	}{
+		{"stack name", project.IsStackName, "laravel-php", true},
+		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 39), true},
+		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 40), false},
+		{"stack name", project.IsStackName, "", false},
+		{"stack name", project.IsStackName, "../laravel-php", false},
+		{"entry name", project.IsEntryName, "pg_admin2", true},
+		{"entry name", project.IsEntryName, "pg-admin", false},
+		{"entry name", project.IsEntryName, "App", false},
+		{"entry name", project.IsEntryName, "", false},
+		{"option value", project.IsOptionValue, "react", true},
+		{"option value", project.IsOptionValue, strings.Repeat("a", 255), true},
+		{"option value", project.IsOptionValue, strings.Repeat("a", 256), false},
+		{"option value", project.IsOptionValue, "--force", false},
+		{"option value", project.IsOptionValue, "no kit", false},
+		{"option value", project.IsOptionValue, "", false},
+	}
+	for _, c := range cases {
+		if got := c.is(c.text); got != c.want {
+			t.Errorf("%q is a %s: %v, want %v", c.text, c.rule, got, c.want)
+		}
+	}
+}

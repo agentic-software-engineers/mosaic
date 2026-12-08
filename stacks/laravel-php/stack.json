@@ -1,0 +1,9 @@
+{
+    "ports": ["app", "vite", "mailpit", "pgadmin"],
+    "options": {
+        "kit": {
+            "default": "react",
+            "values": ["react", "blank"]
+        }
+    }
+}

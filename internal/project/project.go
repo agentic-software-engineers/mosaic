@@ -39,8 +39,8 @@ var (
 	optionValue = regexp.MustCompile(`^[!-,.-~][!-~]{0,254}$`)
 )
 
-// maxEntries is the highest count of ports and of options of a project.
-const maxEntries = 50
+// MaxEntries is the highest count of ports and of options of a project.
+const MaxEntries = 50
 
 // Project is one program Mosaic builds.
 type Project struct {
@@ -65,7 +65,7 @@ func (p Project) Check() error {
 	if !projectName.MatchString(p.Stack) {
 		return ErrStack
 	}
-	if len(p.Ports) > maxEntries {
+	if len(p.Ports) > MaxEntries {
 		return ErrPorts
 	}
 	for name, port := range p.Ports {
@@ -73,7 +73,7 @@ func (p Project) Check() error {
 			return ErrPorts
 		}
 	}
-	if len(p.Options) > maxEntries {
+	if len(p.Options) > MaxEntries {
 		return ErrOptions
 	}
 	for name, value := range p.Options {
@@ -90,6 +90,21 @@ func CheckName(name string) error {
 		return ErrName
 	}
 	return nil
+}
+
+// IsStackName reports whether a text can name a stack.
+func IsStackName(name string) bool {
+	return projectName.MatchString(name)
+}
+
+// IsEntryName reports whether a text can name a port or an option.
+func IsEntryName(name string) bool {
+	return entryName.MatchString(name)
+}
+
+// IsOptionValue reports whether a text can be the value of an option.
+func IsOptionValue(value string) bool {
+	return optionValue.MatchString(value)
 }
 
 // Save writes a project, new or changed.
