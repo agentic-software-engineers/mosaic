@@ -14,6 +14,8 @@ var (
 	ErrExists = errors.New("exists already")
 	// ErrTooLarge is the kind of an error about something above a size limit.
 	ErrTooLarge = errors.New("too large")
+	// ErrBusy is the kind of an error about something that is in use right now.
+	ErrBusy = errors.New("busy")
 )
 
 // fault is an error with a text of its own that is of one kind.
@@ -48,4 +50,9 @@ func Exists(text string) error {
 // TooLarge is a new error of the kind ErrTooLarge.
 func TooLarge(text string) error {
 	return &fault{text: text, kind: ErrTooLarge}
+}
+
+// Busy is a new error of the kind ErrBusy.
+func Busy(text string) error {
+	return &fault{text: text, kind: ErrBusy}
 }
