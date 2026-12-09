@@ -20,6 +20,8 @@ func main() {
 // run carries out one call of the command line and hands back the exit code of the program: 0 when the command
 // did its work, 1 when it failed. An error is printed to errOut.
 func run(args []string, out, errOut io.Writer) int {
+	// Whatever a command prints may hold text from outside: a title, a file name.
+	out, errOut = cli.Visible(out), cli.Visible(errOut)
 	// A signal to stop ends the command in progress.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()

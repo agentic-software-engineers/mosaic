@@ -71,3 +71,28 @@ func TestRunLeavesTheDataFolderAloneWhenNothingIsSaved(t *testing.T) {
 		t.Errorf("mosaic stack list = the code %d and the data folder gives %v, want 0 and no folder", code, err)
 	}
 }
+
+func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
+	t.Setenv("MOSAIC_HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	steps := [][]string{
+		{"project", "add", "shop", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"},
+		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes."},
+	}
+	for _, step := range steps {
+		if code := run(step, &stdout, &stderr); code != 0 {
+			t.Fatalf("mosaic %v = the code %d and the error %q", step, code, stderr.String())
+		}
+	}
+	stdout.Reset()
+
+	listed := run([]string{"issue", "list", "shop"}, &stdout, &stderr)
+	missing := run([]string{"issue", "show", "shop\x1b[2J", "001"}, &stdout, &stderr)
+
+	if want := "001  entered  Evil\\x1b[2Jtitle\n"; listed != 0 || stdout.String() != want {
+		t.Errorf("mosaic issue list = %q and the code %d, want %q and 0", stdout.String(), listed, want)
+	}
+	if missing != 1 || strings.Contains(stderr.String(), "\x1b") {
+		t.Errorf("mosaic issue show = the error %q and the code %d, want an error without an escape character and 1", stderr.String(), missing)
+	}
+}

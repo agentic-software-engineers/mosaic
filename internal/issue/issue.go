@@ -235,15 +235,8 @@ func AddInput(s *store.Store, projectName, number, file string) error {
 	if _, err := Read(s, projectName, number); err != nil {
 		return err
 	}
-	info, err := os.Stat(file)
-	if err != nil {
+	if err := checkInput(file); err != nil {
 		return err
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("%w: %s", ErrInput, file)
-	}
-	if info.Size() > maxInput {
-		return fmt.Errorf("%w: %s", ErrInputTooLarge, file)
 	}
 	folder, err := InputDir(s, projectName, number)
 	if err != nil {
@@ -274,6 +267,65 @@ func AddInput(s *store.Store, projectName, number, file string) error {
 	}
 	_, err = io.Copy(target, source)
 	return errors.Join(err, target.Close())
+}
+
+// CheckInputs checks the documents for one issue before any of them is copied: each is a file of at most 10 MB,
+// there are at most 20, and no two have the same name.
+func CheckInputs(files []string) error {
+	if len(files) > maxInputs {
+		return ErrInputCount
+	}
+	names := make(map[string]bool, len(files))
+	for _, file := range files {
+		if err := checkInput(file); err != nil {
+			return err
+		}
+		name := filepath.Base(file)
+		if names[name] {
+			return fmt.Errorf("%w: %s", ErrInputExists, name)
+		}
+		names[name] = true
+	}
+	return nil
+}
+
+// checkInput checks that a document is a file of at most 10 MB.
+func checkInput(file string) error {
+	info, err := os.Stat(file)
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() {
+		return fmt.Errorf("%w: %s", ErrInput, file)
+	}
+	if info.Size() > maxInput {
+		return fmt.Errorf("%w: %s", ErrInputTooLarge, file)
+	}
+	return nil
+}
+
+// Inputs lists the names of the documents of an issue, in the order of their names.
+func Inputs(s *store.Store, projectName, number string) ([]string, error) {
+	if _, err := Read(s, projectName, number); err != nil {
+		return nil, err
+	}
+	folder, err := InputDir(s, projectName, number)
+	if err != nil {
+		return nil, err
+	}
+	entries, err := os.ReadDir(folder)
+	// An issue without documents has no folder for them.
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	names := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		names = append(names, entry.Name())
+	}
+	return names, nil
 }
 
 // InputDir is the folder of the documents of an issue. It exists only when the issue has some.

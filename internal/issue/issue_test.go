@@ -442,6 +442,85 @@ func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
 	}
 }
 
+// documents writes the given count of files with names of their own into one folder and returns their paths.
+func documents(t *testing.T, count int) []string {
+	t.Helper()
+	folder := t.TempDir()
+	files := make([]string, count)
+	for i := range files {
+		files[i] = filepath.Join(folder, fmt.Sprintf("sketch-%02d.txt", i))
+		if err := os.WriteFile(files[i], []byte("a box"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return files
+}
+
+func TestCheckInputsTakesUpToTwentyFilesWithNamesOfTheirOwn(t *testing.T) {
+	none := issue.CheckInputs(nil)
+	twenty := issue.CheckInputs(documents(t, 20))
+	tooMany := issue.CheckInputs(documents(t, 21))
+
+	if none != nil || twenty != nil || !errors.Is(tooMany, issue.ErrInputCount) {
+		t.Errorf("CheckInputs = %v for none, %v for 20 and %v for 21, want only the last refused with %v", none, twenty, tooMany, issue.ErrInputCount)
+	}
+}
+
+func TestCheckInputsRefusesWhatCannotBeADocument(t *testing.T) {
+	folder := t.TempDir()
+	tooLarge := sketch(t, "")
+	if err := os.Truncate(tooLarge, 10<<20+1); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name  string
+		files []string
+		want  error
+	}{
+		{"a file that is missing", []string{filepath.Join(folder, "missing.txt")}, os.ErrNotExist},
+		{"a folder", []string{folder}, issue.ErrInput},
+		{"a file above 10 MB", []string{tooLarge}, issue.ErrInputTooLarge},
+		{"two files of the same name", []string{sketch(t, "a box"), sketch(t, "a circle")}, issue.ErrInputExists},
+		{"a wrong file behind a right one", []string{sketch(t, "a box"), folder}, issue.ErrInput},
+	}
+	for _, c := range cases {
+		if err := issue.CheckInputs(c.files); !errors.Is(err, c.want) {
+			t.Errorf("%s: CheckInputs = %v, want %v", c.name, err, c.want)
+		}
+	}
+}
+
+func TestInputsListsTheDocumentsOfAnIssueByName(t *testing.T) {
+	s, _ := shop(t)
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	without, err := issue.Inputs(s, "shop", entry.Number)
+	if err != nil || len(without) != 0 {
+		t.Fatalf("Inputs = %v, %v for an issue without documents, want none", without, err)
+	}
+	files := documents(t, 3)
+	for _, file := range []string{files[2], files[0], files[1]} {
+		if err := issue.AddInput(s, "shop", entry.Number, file); err != nil {
+			t.Fatalf("AddInput = %v", err)
+		}
+	}
+
+	names, err := issue.Inputs(s, "shop", entry.Number)
+
+	if want := []string{"sketch-00.txt", "sketch-01.txt", "sketch-02.txt"}; err != nil || !reflect.DeepEqual(names, want) {
+		t.Errorf("Inputs = %v, %v, want %v", names, err, want)
+	}
+}
+
+func TestInputsNeedAnIssueTheProjectHolds(t *testing.T) {
+	s, _ := shop(t)
+
+	_, err := issue.Inputs(s, "shop", "007")
+
+	if !errors.Is(err, issue.ErrNoIssue) {
+		t.Errorf("Inputs = %v, want %v", err, issue.ErrNoIssue)
+	}
+}
+
 func TestEveryErrorOfAnIssueHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		issue.ErrNoIssue:       fault.ErrNotExist,
