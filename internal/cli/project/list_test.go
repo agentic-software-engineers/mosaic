@@ -1,4 +1,4 @@
-package projectcmd_test
+package project
 
 import (
 	"testing"

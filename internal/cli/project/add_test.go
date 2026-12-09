@@ -1,4 +1,4 @@
-package projectcmd_test
+package project
 
 import (
 	"bytes"
@@ -7,7 +7,6 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
-	"github.com/agentic-software-engineers/mosaic/internal/cli/projectcmd"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
@@ -17,7 +16,7 @@ import (
 // call runs mosaic project with the given words over the given store and hands back what it wrote.
 func call(s *store.Store, args ...string) (string, error) {
 	var out bytes.Buffer
-	group := projectcmd.New(&cli.App{Out: &out, Store: s})
+	group := New(&cli.App{Out: &out, Store: s})
 	group.SilenceErrors = true
 	group.SilenceUsage = true
 	group.SetArgs(args)
@@ -70,8 +69,8 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "git@example.com:team/shop.git", "--stack", "rust"}, stack.ErrNoStack},
 		{"an option the stack does not have", shop("--option", "kitt=react"), stack.ErrOption},
 		{"a value the option does not take", shop("--option", "kit=--force"), stack.ErrValue},
-		{"an option without a value", shop("--option", "kit"), projectcmd.ErrOption},
-		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), projectcmd.ErrOption},
+		{"an option without a value", shop("--option", "kit"), ErrOption},
+		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
 		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"}, project.ErrName},
 		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--stack", "laravel-php"}, project.ErrRepo},
 	}
@@ -124,7 +123,7 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 }
 
 func TestAnOptionOfTheWrongFormIsOfTheKindInvalid(t *testing.T) {
-	if !errors.Is(projectcmd.ErrOption, fault.ErrInvalid) {
-		t.Errorf("%q is not of the kind %q", projectcmd.ErrOption, fault.ErrInvalid)
+	if !errors.Is(ErrOption, fault.ErrInvalid) {
+		t.Errorf("%q is not of the kind %q", ErrOption, fault.ErrInvalid)
 	}
 }

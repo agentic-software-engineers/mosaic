@@ -1,4 +1,4 @@
-package stackcmd
+package stack
 
 import (
 	"fmt"

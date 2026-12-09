@@ -1,4 +1,4 @@
-package stackcmd_test
+package stack
 
 import (
 	"bytes"
@@ -6,13 +6,12 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
-	"github.com/agentic-software-engineers/mosaic/internal/cli/stackcmd"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
 
 func TestListWritesEveryStackOnALineOfItsOwn(t *testing.T) {
 	var out bytes.Buffer
-	group := stackcmd.New(&cli.App{Out: &out})
+	group := New(&cli.App{Out: &out})
 	group.SetArgs([]string{"list"})
 
 	err := group.Execute()
@@ -24,7 +23,7 @@ func TestListWritesEveryStackOnALineOfItsOwn(t *testing.T) {
 
 func TestListTakesNoFurtherWord(t *testing.T) {
 	var out bytes.Buffer
-	group := stackcmd.New(&cli.App{Out: &out})
+	group := New(&cli.App{Out: &out})
 	group.SetOut(&out)
 	group.SetErr(&out)
 	group.SetArgs([]string{"list", "laravel-php"})

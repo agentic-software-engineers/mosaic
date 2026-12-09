@@ -4,8 +4,8 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
-	"github.com/agentic-software-engineers/mosaic/internal/cli/projectcmd"
-	"github.com/agentic-software-engineers/mosaic/internal/cli/stackcmd"
+	"github.com/agentic-software-engineers/mosaic/internal/cli/project"
+	"github.com/agentic-software-engineers/mosaic/internal/cli/stack"
 )
 
 // version is the version of this build. A release sets it, a build from the source has none.
@@ -19,6 +19,6 @@ func newRoot(app *cli.App) *cobra.Command {
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 	root.SetOut(app.Out)
-	root.AddCommand(projectcmd.New(app), stackcmd.New(app))
+	root.AddCommand(project.New(app), stack.New(app))
 	return root
 }

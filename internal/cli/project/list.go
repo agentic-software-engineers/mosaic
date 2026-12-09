@@ -1,4 +1,4 @@
-package projectcmd
+package project
 
 import (
 	"fmt"

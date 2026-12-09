@@ -1,5 +1,5 @@
-// Package stackcmd holds the commands of mosaic stack.
-package stackcmd
+// Package stack holds the commands of mosaic stack.
+package stack
 
 import (
 	"github.com/spf13/cobra"

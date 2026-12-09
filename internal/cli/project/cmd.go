@@ -1,5 +1,5 @@
-// Package projectcmd holds the commands of mosaic project.
-package projectcmd
+// Package project holds the commands of mosaic project.
+package project
 
 import (
 	"github.com/spf13/cobra"
