@@ -4,6 +4,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
+	"github.com/agentic-software-engineers/mosaic/internal/cli/projectcmd"
 	"github.com/agentic-software-engineers/mosaic/internal/cli/stackcmd"
 )
 
@@ -18,6 +19,6 @@ func newRoot(app *cli.App) *cobra.Command {
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 	root.SetOut(app.Out)
-	root.AddCommand(stackcmd.New(app))
+	root.AddCommand(projectcmd.New(app), stackcmd.New(app))
 	return root
 }
