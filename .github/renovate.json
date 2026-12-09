@@ -69,6 +69,37 @@
       "description": "Renovate's own image is not pinned to a digest.",
       "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
       "pinDigests": false
+    },
+    {
+      "description": "Indirect Go modules get updates too.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["indirect"],
+      "enabled": true
+    },
+    {
+      "description": "Patch and minor updates of Go modules from version 1 on come as one pull request and merge automatically once the checks are green.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require", "indirect"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "matchCurrentVersion": "!/^v?0\\./",
+      "groupName": "go modules",
+      "separateMinorPatch": false,
+      "automerge": true
+    },
+    {
+      "description": "A new Go version is proposed like any other update.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "rangeStrategy": "bump"
+    },
+    {
+      "description": "A new Go version gets the label breaking.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
+      "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["minor"],
+      "addLabels": ["breaking"]
     }
   ]
 }
