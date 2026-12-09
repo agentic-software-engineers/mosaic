@@ -37,7 +37,7 @@ func TestLockRefusesASecondRunUntilTheFirstGivesTheProjectFree(t *testing.T) {
 
 func TestLockOfOneProjectLeavesTheOthersFree(t *testing.T) {
 	s, _ := notes(t)
-	if err := project.Save(s, project.Project{Name: "blog", Repo: "git@example.com:team/blog.git", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "blog", Repo: "https://example.com/team/blog.git", Stack: "laravel-php"}); err != nil {
 		t.Fatalf("project.Save = %v", err)
 	}
 	shop, err := run.Lock(s, "shop")

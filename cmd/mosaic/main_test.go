@@ -76,7 +76,7 @@ func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
 	var stdout, stderr bytes.Buffer
 	steps := [][]string{
-		{"project", "add", "shop", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"},
+		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"},
 		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes."},
 	}
 	for _, step := range steps {

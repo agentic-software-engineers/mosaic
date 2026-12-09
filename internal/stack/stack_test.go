@@ -68,7 +68,7 @@ func TestAProjectTakesWhatAStackNames(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Fill = %v", err)
 		}
-		entry := project.Project{Name: "shop", Repo: "git@example.com:team/shop.git", Stack: name, Options: options}
+		entry := project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Stack: name, Options: options}
 
 		if err := entry.Check(); err != nil {
 			t.Errorf("a project of the stack %s = %v, want it accepted", name, err)

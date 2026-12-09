@@ -24,13 +24,13 @@ func newAdd(app *cli.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "add <name>",
 		Short:   "Take a project into Mosaic",
-		Example: "  mosaic project add shop --repo git@github.com:team/shop.git --stack laravel-php --option kit=blank",
+		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --stack laravel-php --option kit=blank",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return add(app, args[0], repo, stackName, given)
 		},
 	}
-	cmd.Flags().StringVar(&repo, "repo", "", "the address Git clones the project from")
+	cmd.Flags().StringVar(&repo, "repo", "", "the https address Git clones the project from")
 	cmd.Flags().StringVar(&stackName, "stack", "", "what the project is made of, one of mosaic stack list")
 	cmd.Flags().StringArrayVar(&given, "option", nil, "an option of the stack as name=value, once per option")
 	for _, required := range []string{"repo", "stack"} {

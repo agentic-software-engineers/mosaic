@@ -26,7 +26,7 @@ func call(s *store.Store, args ...string) (string, error) {
 
 // shop are the words that add the project shop.
 func shop(more ...string) []string {
-	return append([]string{"add", "shop", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"}, more...)
+	return append([]string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, more...)
 }
 
 func TestAddTakesAProjectWithTheDefaultsOfItsStack(t *testing.T) {
@@ -36,7 +36,7 @@ func TestAddTakesAProjectWithTheDefaultsOfItsStack(t *testing.T) {
 
 	want := project.Project{
 		Name:    "shop",
-		Repo:    "git@example.com:team/shop.git",
+		Repo:    "https://example.com/team/shop.git",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -66,12 +66,12 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		args []string
 		want error
 	}{
-		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "git@example.com:team/shop.git", "--stack", "rust"}, stack.ErrNoStack},
+		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "rust"}, stack.ErrNoStack},
 		{"an option the stack does not have", shop("--option", "kitt=react"), stack.ErrOption},
 		{"a value the option does not take", shop("--option", "kit=--force"), stack.ErrValue},
 		{"an option without a value", shop("--option", "kit"), ErrOption},
 		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
-		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"}, project.ErrName},
+		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, project.ErrName},
 		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--stack", "laravel-php"}, project.ErrRepo},
 	}
 	for _, c := range cases {
@@ -91,7 +91,7 @@ func TestAddNeedsItsNameItsRepoAndItsStack(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no name", []string{"add", "--repo", "git@example.com:team/shop.git", "--stack", "laravel-php"}, "accepts 1 arg(s), received 0"},
+		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, "accepts 1 arg(s), received 0"},
 		{"two names", shop("blog"), "accepts 1 arg(s), received 2"},
 		{"no repo", []string{"add", "shop", "--stack", "laravel-php"}, `required flag(s) "repo" not set`},
 		{"no repo and no stack", []string{"add", "shop"}, `required flag(s) "repo", "stack" not set`},

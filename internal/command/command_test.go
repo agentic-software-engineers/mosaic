@@ -100,9 +100,9 @@ func TestOutputReturnsTheErrorOfTheProgram(t *testing.T) {
 func TestWithValuesAddsTheValuesBehindTheArguments(t *testing.T) {
 	clone := command.Command{Name: "git", Args: []string{"clone", "--quiet"}}
 
-	c, err := clone.WithValues("git@example.com:team/shop.git", "/work/shop")
+	c, err := clone.WithValues("https://example.com/team/shop.git", "/work/shop")
 
-	if want := "git clone --quiet git@example.com:team/shop.git /work/shop"; err != nil || c.String() != want {
+	if want := "git clone --quiet https://example.com/team/shop.git /work/shop"; err != nil || c.String() != want {
 		t.Errorf("WithValues = %q, %v, want %q", c.String(), err, want)
 	}
 	if want := []string{"clone", "--quiet"}; !reflect.DeepEqual(clone.Args, want) {
@@ -114,7 +114,7 @@ func TestWithValuesRefusesWhatAProgramWouldReadAsASwitch(t *testing.T) {
 	clone := command.Command{Name: "git", Args: []string{"clone", "--quiet"}}
 
 	for _, value := range []string{"--upload-pack=touch /tmp/x", "-q", "-", ""} {
-		c, err := clone.WithValues("git@example.com:team/shop.git", value)
+		c, err := clone.WithValues("https://example.com/team/shop.git", value)
 
 		if !errors.Is(err, command.ErrUnsafeValue) || !errors.Is(err, fault.ErrInvalid) || c.Name != "" {
 			t.Errorf("value %q: WithValues = %q, %v, want no command and %v", value, c.String(), err, command.ErrUnsafeValue)
