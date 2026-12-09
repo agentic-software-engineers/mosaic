@@ -157,6 +157,50 @@ func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
 	}
 }
 
+func TestAddWritesANewProject(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	if err := project.Add(s, valid()); err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+
+	got, err := project.Read(s, "shop")
+	if err != nil || !reflect.DeepEqual(got, valid()) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, valid())
+	}
+}
+
+func TestAddNeverWritesOverAProject(t *testing.T) {
+	s := store.Open(t.TempDir())
+	if err := project.Add(s, valid()); err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+	second := valid()
+	second.Repo = "git@example.com:other/shop.git"
+
+	err := project.Add(s, second)
+
+	got, _ := project.Read(s, "shop")
+	if !errors.Is(err, project.ErrExists) || err.Error() != "a project of this name exists: shop" {
+		t.Errorf("Add = %v, want %q", err, "a project of this name exists: shop")
+	}
+	if !reflect.DeepEqual(got, valid()) {
+		t.Errorf("the project is now %+v, want it as it was: %+v", got, valid())
+	}
+}
+
+func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
+	root := t.TempDir()
+	wrong := valid()
+	wrong.Repo = "--upload-pack=x"
+
+	err := project.Add(store.Open(root), wrong)
+
+	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrRepo) || len(entries) != 0 {
+		t.Errorf("Add = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrRepo)
+	}
+}
+
 // valid is a project that passes every check.
 func valid() project.Project {
 	return project.Project{
@@ -249,6 +293,7 @@ func TestDirAndWorkDirRefuseANameThatCannotNameAFolder(t *testing.T) {
 func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		project.ErrNoProject: fault.ErrNotExist,
+		project.ErrExists:    fault.ErrExists,
 		project.ErrName:      fault.ErrInvalid,
 		project.ErrRepo:      fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,

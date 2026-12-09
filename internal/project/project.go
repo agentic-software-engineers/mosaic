@@ -15,6 +15,9 @@ import (
 // ErrNoProject is the error for a project the store does not hold.
 var ErrNoProject = fault.NotExist("no such project")
 
+// ErrExists is the error for a second project of the same name.
+var ErrExists = fault.Exists("a project of this name exists")
+
 // ErrName is the error for a project name that cannot name a folder and containers.
 var ErrName = fault.Invalid("a project name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
@@ -92,6 +95,21 @@ func IsEntryName(name string) bool {
 // IsOptionValue reports whether a text can be the value of an option.
 func IsOptionValue(value string) bool {
 	return optionValue.MatchString(value)
+}
+
+// Add writes a new project. A project of the same name is never written over.
+func Add(s *store.Store, p Project) error {
+	if err := p.Check(); err != nil {
+		return err
+	}
+	_, err := Read(s, p.Name)
+	if err == nil {
+		return fmt.Errorf("%w: %s", ErrExists, p.Name)
+	}
+	if !errors.Is(err, ErrNoProject) {
+		return err
+	}
+	return Save(s, p)
 }
 
 // Save writes a project, new or changed.

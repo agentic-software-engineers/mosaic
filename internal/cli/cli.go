@@ -1,0 +1,57 @@
+// Package cli holds what every command of the command line works with.
+package cli
+
+import (
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+
+	"github.com/spf13/cobra"
+
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/store"
+)
+
+// homeVariable names the environment variable that says where Mosaic keeps its files.
+const homeVariable = "MOSAIC_HOME"
+
+// ErrHome is the error for a data folder that is not given as a full path.
+var ErrHome = fault.Invalid("MOSAIC_HOME is a full path, from the root folder on")
+
+// App is what every command works with.
+type App struct {
+	// Out takes what a command has to say.
+	Out io.Writer
+	// Store is the folder Mosaic keeps its files in.
+	Store *store.Store
+}
+
+// Home is the folder Mosaic keeps its files in: the one MOSAIC_HOME names, else .local/share/mosaic in the home
+// folder of the user.
+func Home() (string, error) {
+	if home := os.Getenv(homeVariable); home != "" {
+		if !filepath.IsAbs(home) {
+			return "", fmt.Errorf("%w: %q", ErrHome, home)
+		}
+		return filepath.Clean(home), nil
+	}
+	user, err := os.UserHomeDir()
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(user, ".local", "share", "mosaic"), nil
+}
+
+// Group is a command that only holds other commands, such as mosaic project. Called alone it shows them, and a
+// command it does not hold is an error.
+func Group(use, short string) *cobra.Command {
+	return &cobra.Command{
+		Use:   use,
+		Short: short,
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			return cmd.Help()
+		},
+	}
+}
