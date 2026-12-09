@@ -13,11 +13,10 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
 
-// shop is a stack as the tests check it: two ports and one option.
+// shop is a stack as the tests check it, with one option.
 func shop() stack.Stack {
 	return stack.Stack{
-		Name:  "shop-stack",
-		Ports: []string{"app", "mail"},
+		Name: "shop-stack",
 		Options: map[string]stack.Option{
 			"kit": {Default: "react", Values: []string{"react", "blank"}},
 		},
@@ -37,8 +36,7 @@ func TestLaravelPHPIsReadWithItsPortsAndOptions(t *testing.T) {
 	got, err := stack.Read("laravel-php")
 
 	want := stack.Stack{
-		Name:  "laravel-php",
-		Ports: []string{"app", "vite", "mailpit", "pgadmin"},
+		Name: "laravel-php",
 		Options: map[string]stack.Option{
 			"kit": {Default: "react", Values: []string{"react", "blank"}},
 		},
@@ -70,11 +68,7 @@ func TestAProjectTakesWhatAStackNames(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Fill = %v", err)
 		}
-		ports := map[string]int{}
-		for i, port := range read.Ports {
-			ports[port] = 10000 + i
-		}
-		entry := project.Project{Name: "shop", Repo: "git@example.com:team/shop.git", Stack: name, Ports: ports, Options: options}
+		entry := project.Project{Name: "shop", Repo: "git@example.com:team/shop.git", Stack: name, Options: options}
 
 		if err := entry.Check(); err != nil {
 			t.Errorf("a project of the stack %s = %v, want it accepted", name, err)
@@ -110,10 +104,6 @@ func TestCheckRefusesWhatAProjectCannotTake(t *testing.T) {
 	}{
 		{"no name", func(s *stack.Stack) { s.Name = "" }, stack.ErrName},
 		{"a name with a capital", func(s *stack.Stack) { s.Name = "Shop" }, stack.ErrName},
-		{"51 ports", func(s *stack.Stack) { s.Ports = numbered(51) }, stack.ErrPorts},
-		{"a port named twice", func(s *stack.Stack) { s.Ports = []string{"app", "mail", "app"} }, stack.ErrPorts},
-		{"a port with a hyphen", func(s *stack.Stack) { s.Ports = []string{"my-app"} }, stack.ErrPorts},
-		{"a port without a name", func(s *stack.Stack) { s.Ports = []string{""} }, stack.ErrPorts},
 		{"51 options", func(s *stack.Stack) {
 			for _, name := range numbered(51) {
 				s.Options[name] = stack.Option{Default: "on", Values: []string{"on"}}
@@ -140,7 +130,7 @@ func TestCheckRefusesWhatAProjectCannotTake(t *testing.T) {
 
 func TestCheckTakesTheSmallestAndTheLargestStack(t *testing.T) {
 	smallest := stack.Stack{Name: "a"}
-	largest := stack.Stack{Name: "a" + strings.Repeat("b", 39), Ports: numbered(50), Options: map[string]stack.Option{}}
+	largest := stack.Stack{Name: "a" + strings.Repeat("b", 39), Options: map[string]stack.Option{}}
 	for _, name := range numbered(50) {
 		largest.Options[name] = stack.Option{Default: "a049", Values: numbered(50)}
 	}
@@ -207,7 +197,6 @@ func TestEveryErrorOfAStackHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		stack.ErrNoStack: fault.ErrNotExist,
 		stack.ErrName:    fault.ErrInvalid,
-		stack.ErrPorts:   fault.ErrInvalid,
 		stack.ErrOptions: fault.ErrInvalid,
 		stack.ErrOption:  fault.ErrInvalid,
 		stack.ErrValue:   fault.ErrInvalid,

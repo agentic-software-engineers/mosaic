@@ -24,22 +24,19 @@ var ErrRepo = fault.Invalid("a repo has 3 to 255 characters without spaces and d
 // ErrStack is the error for a stack name that is none.
 var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
-// ErrPorts is the error for ports that are no ports.
-var ErrPorts = fault.Invalid("a project has at most 50 ports, each with a name of small letters, digits and underscores and a number from 1 to 65535")
-
 // ErrOptions is the error for options that cannot be passed on safely.
 var ErrOptions = fault.Invalid("a project has at most 50 options, each with a name of small letters, digits and underscores and a value of 1 to 255 characters without spaces that does not start with a hyphen")
 
 var (
 	projectName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
-	// A name of a port or an option.
+	// A name of an option.
 	entryName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
 	// Printable characters without a space, the first of them no hyphen: safe as one argument of a command.
 	repoAddress = regexp.MustCompile(`^[!-,.-~][!-~]{2,254}$`)
 	optionValue = regexp.MustCompile(`^[!-,.-~][!-~]{0,254}$`)
 )
 
-// MaxEntries is the highest count of ports and of options of a project.
+// MaxEntries is the highest count of options of a project.
 const MaxEntries = 50
 
 // Project is one program Mosaic builds.
@@ -48,8 +45,6 @@ type Project struct {
 	// Repo is the address Git clones the project from.
 	Repo  string `json:"repo"`
 	Stack string `json:"stack"`
-	// Ports are the ports the application asked for, by name. Every run gets the same.
-	Ports map[string]int `json:"ports,omitempty"`
 	// Options are what the stack lets the developer choose, by name.
 	Options map[string]string `json:"options,omitempty"`
 }
@@ -64,14 +59,6 @@ func (p Project) Check() error {
 	}
 	if !projectName.MatchString(p.Stack) {
 		return ErrStack
-	}
-	if len(p.Ports) > MaxEntries {
-		return ErrPorts
-	}
-	for name, port := range p.Ports {
-		if !entryName.MatchString(name) || port < 1 || port > 65535 {
-			return ErrPorts
-		}
 	}
 	if len(p.Options) > MaxEntries {
 		return ErrOptions
@@ -97,7 +84,7 @@ func IsStackName(name string) bool {
 	return projectName.MatchString(name)
 }
 
-// IsEntryName reports whether a text can name a port or an option.
+// IsEntryName reports whether a text can name an option.
 func IsEntryName(name string) bool {
 	return entryName.MatchString(name)
 }

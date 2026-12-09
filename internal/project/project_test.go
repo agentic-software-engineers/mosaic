@@ -21,7 +21,6 @@ func TestSaveWritesItsFile(t *testing.T) {
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001},
 		Options: map[string]string{"kit": "react"},
 	}
 
@@ -33,9 +32,6 @@ func TestSaveWritesItsFile(t *testing.T) {
     "name": "shop",
     "repo": "git@example.com:team/shop.git",
     "stack": "laravel-php",
-    "ports": {
-        "app": 10001
-    },
     "options": {
         "kit": "react"
     }
@@ -73,7 +69,6 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001, "vite": 10002},
 		Options: map[string]string{"kit": "react"},
 	}
 	if err := project.Save(s, want); err != nil {
@@ -168,14 +163,13 @@ func valid() project.Project {
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001},
 		Options: map[string]string{"kit": "react"},
 	}
 }
 
-// many is a list of the given count of entries with valid names.
-func many[V any](count int, value V) map[string]V {
-	entries := make(map[string]V, count)
+// many is a list of the given count of options with valid names.
+func many(count int, value string) map[string]string {
+	entries := make(map[string]string, count)
 	for i := range count {
 		entries[fmt.Sprintf("entry_%d", i)] = value
 	}
@@ -197,10 +191,6 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a repo with a line break", func(p *project.Project) { p.Repo = "team/shop\nx" }, project.ErrRepo},
 		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
 		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
-		{"a port of 0", func(p *project.Project) { p.Ports["app"] = 0 }, project.ErrPorts},
-		{"a port of 65536", func(p *project.Project) { p.Ports["app"] = 65536 }, project.ErrPorts},
-		{"a port with a name that is none", func(p *project.Project) { p.Ports["APP PORT"] = 10002 }, project.ErrPorts},
-		{"51 ports", func(p *project.Project) { p.Ports = many(51, 10001) }, project.ErrPorts},
 		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
 		{"an option that starts with a hyphen", func(p *project.Project) { p.Options["kit"] = "--force" }, project.ErrOptions},
 		{"an option with a space", func(p *project.Project) { p.Options["kit"] = "react blank" }, project.ErrOptions},
@@ -226,7 +216,6 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 	p.Name = strings.Repeat("a", 40)
 	p.Repo = strings.Repeat("a", 255)
 	p.Stack = strings.Repeat("a", 40)
-	p.Ports = many(50, 65535)
 	p.Options = many(50, strings.Repeat("a", 255))
 
 	if err := project.Save(store.Open(t.TempDir()), p); err != nil {
@@ -263,7 +252,6 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 		project.ErrName:      fault.ErrInvalid,
 		project.ErrRepo:      fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,
-		project.ErrPorts:     fault.ErrInvalid,
 		project.ErrOptions:   fault.ErrInvalid,
 	}
 	for err, kind := range kinds {
