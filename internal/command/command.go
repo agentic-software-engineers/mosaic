@@ -24,8 +24,10 @@ type Command struct {
 	Args []string
 	// Unset names the variables the program does not get from the environment.
 	Unset []string
-	Out   io.Writer
-	Err   io.Writer
+	// Set holds variables the program gets on top of the environment, each as NAME=value.
+	Set []string
+	Out io.Writer
+	Err io.Writer
 }
 
 func (c Command) String() string {

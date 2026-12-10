@@ -23,7 +23,8 @@ func (System) Run(ctx context.Context, c Command) error {
 	cmd.Dir = c.Dir
 	cmd.Stdout = c.Out
 	cmd.Stderr = c.Err
-	cmd.Env = without(os.Environ(), c.Unset)
+	// Of two entries of one name the program gets the later one: Set wins over the environment.
+	cmd.Env = append(without(os.Environ(), c.Unset), c.Set...)
 	// A group of its own, so that stopping reaches everything the program started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {

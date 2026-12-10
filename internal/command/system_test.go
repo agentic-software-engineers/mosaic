@@ -121,3 +121,38 @@ func TestRunStopsWhatTheProgramStarted(t *testing.T) {
 		t.Error("the program the script started lived on")
 	}
 }
+
+func TestRunGivesTheProgramTheVariablesOfTheCommand(t *testing.T) {
+	t.Setenv("MOSAIC_TEST_OTHER", "kept")
+	var out bytes.Buffer
+	c := command.Command{
+		Name: "sh",
+		Args: []string{"-c", `echo "${MOSAIC_TEST_NEW:-missing} ${MOSAIC_TEST_OTHER:-missing}"`},
+		Set:  []string{"MOSAIC_TEST_NEW=fresh"},
+		Out:  &out,
+	}
+
+	err := command.System{}.Run(t.Context(), c)
+
+	if want := "fresh kept\n"; err != nil || out.String() != want {
+		t.Errorf("Run = %v with %q, want no error with %q", err, out.String(), want)
+	}
+}
+
+func TestRunPutsAVariableOfTheCommandOverTheOneOfTheEnvironment(t *testing.T) {
+	t.Setenv("MOSAIC_TEST_KEY", "old")
+	var out bytes.Buffer
+	c := command.Command{
+		Name:  "sh",
+		Args:  []string{"-c", `echo "$MOSAIC_TEST_KEY $MOSAIC_TEST_BOTH"`},
+		Unset: []string{"MOSAIC_TEST_BOTH"},
+		Set:   []string{"MOSAIC_TEST_KEY=new", "MOSAIC_TEST_BOTH=set"},
+		Out:   &out,
+	}
+
+	err := command.System{}.Run(t.Context(), c)
+
+	if want := "new set\n"; err != nil || out.String() != want {
+		t.Errorf("Run = %v with %q, want no error with %q", err, out.String(), want)
+	}
+}
