@@ -3,6 +3,7 @@ package stack_test
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"reflect"
 	"slices"
 	"strings"
@@ -208,5 +209,44 @@ func TestEveryErrorOfAStackHasItsKind(t *testing.T) {
 	}
 	if _, err := stack.Read("rust"); !errors.Is(err, fault.ErrNotExist) {
 		t.Errorf("Read of a missing stack = %v, want an error of the kind %q", err, fault.ErrNotExist)
+	}
+}
+
+func TestFilesHoldWhatTheImageOfAStackIsBuiltFrom(t *testing.T) {
+	for _, name := range stack.Names() {
+		files, err := stack.Files(name)
+		if err != nil {
+			t.Fatalf("Files = %v", err)
+		}
+		// What the program relies on in every stack: its description, the Dockerfile at the top, the script mosaic.
+		for _, file := range []string{"stack.json", "Dockerfile", "mosaic"} {
+			if info, err := fs.Stat(files, file); err != nil || info.IsDir() || info.Size() == 0 {
+				t.Errorf("the stack %s has the file %s: %v, want a file that is not empty", name, file, err)
+			}
+		}
+	}
+}
+
+func TestFilesOfOneStackHoldNoOtherStack(t *testing.T) {
+	files, err := stack.Files("laravel-php")
+	if err != nil {
+		t.Fatalf("Files = %v", err)
+	}
+
+	_, inside := fs.Stat(files, "lay/compose.yaml")
+	_, outside := fs.Stat(files, "laravel-php/stack.json")
+	_, above := fs.Stat(files, "../stacks.go")
+
+	if inside != nil || outside == nil || above == nil {
+		t.Errorf("Stat = %v for a file of the stack, %v for the stack's own folder and %v for a file above, want only the first found", inside, outside, above)
+	}
+}
+
+func TestFilesNeedAStackMosaicBringsAlong(t *testing.T) {
+	_, missing := stack.Files("rust")
+	_, wrong := stack.Files("../laravel-php")
+
+	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, stack.ErrName) {
+		t.Errorf("Files = %v for rust and %v for ../laravel-php, want %v and %v", missing, wrong, stack.ErrNoStack, stack.ErrName)
 	}
 }

@@ -1,0 +1,19 @@
+# The services of a project folder of the stack laravel-php.
+#
+# mosaic lay puts this file into .mosaic/ of a project folder, next to .env with the values of that
+# folder. The program mosaic starts the services from the project folder:
+#
+#   docker compose --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up
+#
+# No service publishes a port on the machine: the services reach each other in their own network.
+
+services:
+    app:
+        image: ${MOSAIC_IMAGE:?set by mosaic lay in .mosaic/.env}
+        # For now the container only waits, so that commands can run in it.
+        command: ["sleep", "infinity"]
+        # Hands signals on to the command, so the container stops at once.
+        init: true
+        working_dir: /workspace
+        volumes:
+            - .:/workspace

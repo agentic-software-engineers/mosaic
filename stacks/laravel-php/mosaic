@@ -1,0 +1,59 @@
+#!/bin/sh
+
+# ------------------------------------------------------------
+# Mosaic's script in the image of the stack laravel-php
+#
+#   mosaic lay     puts the files of the stack into the project folder mounted at /workspace
+#   mosaic check   says whether the environment of the stack is ready for work
+#
+# The program mosaic calls both: lay in a container of its own, check in the app container of a
+# project folder. Both end with 0 when they did their work, with 1 otherwise.
+# ------------------------------------------------------------
+
+set -eu
+
+die() {
+    printf '✗ %s\n' "$1" >&2
+    exit 1
+}
+
+# lay writes everything into .mosaic/ of the project folder, so nothing of it meets a file of the
+# project. The values of the folder come from the environment: MOSAIC_PROJECT, MOSAIC_IMAGE and one
+# MOSAIC_OPTION_<NAME> for every option of the project.
+lay() {
+    [ -d /workspace ] || die "The project folder is not mounted at /workspace."
+    [ -n "${MOSAIC_PROJECT:-}" ] || die "MOSAIC_PROJECT is not set."
+    [ -n "${MOSAIC_IMAGE:-}" ] || die "MOSAIC_IMAGE is not set."
+
+    mkdir -p /workspace/.mosaic
+    cp /usr/local/share/mosaic/lay/compose.yaml /workspace/.mosaic/compose.yaml
+    {
+        printf 'MOSAIC_PROJECT=%s\n' "$MOSAIC_PROJECT"
+        printf 'MOSAIC_IMAGE=%s\n' "$MOSAIC_IMAGE"
+        env | grep '^MOSAIC_OPTION_' | sort || true
+    } > /workspace/.mosaic/.env
+
+    # Mosaic's files never reach the Git of the project. The entry is local to the folder.
+    if [ -d /workspace/.git ]; then
+        mkdir -p /workspace/.git/info
+        touch /workspace/.git/info/exclude
+        grep -qxF '/.mosaic/' /workspace/.git/info/exclude || printf '/.mosaic/\n' >> /workspace/.git/info/exclude
+    fi
+
+    # The files belong to whoever the project folder belongs to, not to the user of this container.
+    chown -R "$(stat -c '%u:%g' /workspace)" /workspace/.mosaic
+
+    printf 'Laid into .mosaic/ (project %s).\n' "$MOSAIC_PROJECT"
+}
+
+# check passes on a project folder without a program too: it looks at the environment only.
+check() {
+    [ -f /workspace/.mosaic/compose.yaml ] || die "The project folder is not mounted at /workspace, or mosaic lay did not run."
+    printf '✓ The environment of laravel-php is ready.\n'
+}
+
+case "${1:-}" in
+    lay) lay ;;
+    check) check ;;
+    *) die "Usage: mosaic lay | mosaic check" ;;
+esac

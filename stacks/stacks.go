@@ -3,7 +3,8 @@ package stacks
 
 import "embed"
 
-// Files holds the description of every stack: <name>/stack.json.
+// Files holds the folder of every stack with all its files: <name>/stack.json, <name>/Dockerfile and what the
+// image of the stack is built from.
 //
-//go:embed */stack.json
+//go:embed all:*/*
 var Files embed.FS
