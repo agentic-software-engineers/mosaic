@@ -28,6 +28,9 @@ var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon i
 // ErrSignIn is the error for a host of a repo that gh has no sign-in for.
 var ErrSignIn = fault.Unavailable("gh is not signed in to the host of the repo: sign in with gh auth login")
 
+// ErrPush is the error for a sign-in of gh that may not write to the repo.
+var ErrPush = fault.Unavailable("the sign-in of gh may not push to the repo: its token needs the right to write the contents")
+
 // ErrHost is the error for a repo address that names no host.
 var ErrHost = fault.Invalid("the address of the repo names no host")
 
@@ -86,18 +89,24 @@ func (f Folder) CheckSignIn(ctx context.Context) error {
 	return nil
 }
 
-// Clone fetches the code of the project into the folder. Git asks gh for the token, for this one command only:
-// nothing is written into the Git settings of the user.
-func (f Folder) Clone(ctx context.Context) error {
-	parent := filepath.Dir(f.Path)
-	clone, err := command.Command{
-		Dir:  parent,
+// git is a command of Git that talks to the host of the repo. Git asks gh for the token, for this one command
+// only: nothing is written into the Git settings of the user.
+func git(dir string, args ...string) command.Command {
+	// The empty helper drops every helper the user has set, so only gh answers.
+	token := []string{"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"}
+	return command.Command{
+		Dir:  dir,
 		Name: "git",
-		// The empty helper drops every helper the user has set, so only gh answers.
-		Args: []string{"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential", "clone", "--quiet"},
+		Args: append(token, args...),
 		// Without a sign-in Git fails, it never asks in the terminal.
 		Set: []string{"GIT_TERMINAL_PROMPT=0"},
-	}.WithValues(f.Project.Repo, f.Path)
+	}
+}
+
+// Clone fetches the code of the project into the folder.
+func (f Folder) Clone(ctx context.Context) error {
+	parent := filepath.Dir(f.Path)
+	clone, err := git(parent, "clone", "--quiet").WithValues(f.Project.Repo, f.Path)
 	if err != nil {
 		return err
 	}
@@ -105,6 +114,20 @@ func (f Folder) Clone(ctx context.Context) error {
 		return err
 	}
 	return f.Runner.Run(ctx, clone)
+}
+
+// CheckPush asks the host of the repo whether the sign-in of gh may push to it. Git goes through a push that
+// transfers nothing: the host answers the question, and the repo stays as it is. It needs a commit in the folder.
+func (f Folder) CheckPush(ctx context.Context) error {
+	probe := git(f.Path, "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
+	if err := f.Runner.Run(ctx, probe); err != nil {
+		// A stop of Mosaic is no answer of the host.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return fmt.Errorf("%w: %w", ErrPush, err)
+	}
+	return nil
 }
 
 // HasCommits reports whether the repo in the folder has a commit. A repo without one is empty.
