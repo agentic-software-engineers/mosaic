@@ -411,3 +411,18 @@ func TestRemoveSaysWhenTheFolderCannotBeDeleted(t *testing.T) {
 		t.Errorf("Remove = %v and the folder gives %v, want an error and the folder still there", err, stat)
 	}
 }
+
+func TestCheckSignInHandsBackAStopAsAStop(t *testing.T) {
+	f, machine, _ := open(t)
+	ctx, stop := context.WithCancel(t.Context())
+	machine.On("gh auth status", func(ctx context.Context, _ command.Command) error {
+		stop()
+		return ctx.Err()
+	})
+
+	err := f.CheckSignIn(ctx)
+
+	if !errors.Is(err, context.Canceled) || errors.Is(err, folder.ErrSignIn) {
+		t.Errorf("CheckSignIn = %v, want the stop and no word about a missing sign-in", err)
+	}
+}

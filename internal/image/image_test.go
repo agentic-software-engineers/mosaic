@@ -158,3 +158,18 @@ func TestCheckDockerNamesADockerThatDoesNotAnswer(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckDockerHandsBackAStopAsAStop(t *testing.T) {
+	docker := &commandtest.Fake{}
+	ctx, stop := context.WithCancel(t.Context())
+	docker.On("docker version", func(ctx context.Context, _ command.Command) error {
+		stop()
+		return ctx.Err()
+	})
+
+	err := image.CheckDocker(ctx, docker)
+
+	if !errors.Is(err, context.Canceled) || errors.Is(err, image.ErrDocker) {
+		t.Errorf("CheckDocker = %v, want the stop and no word about a Docker that does not answer", err)
+	}
+}

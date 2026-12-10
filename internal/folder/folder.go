@@ -77,6 +77,10 @@ func (f Folder) CheckSignIn(ctx context.Context) error {
 		return err
 	}
 	if err := f.Runner.Run(ctx, status); err != nil {
+		// A stop of Mosaic is no answer of gh.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("%w: %w", ErrSignIn, err)
 	}
 	return nil

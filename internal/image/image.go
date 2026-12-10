@@ -22,6 +22,10 @@ var ErrDocker = fault.Unavailable("Docker does not answer: it is not installed o
 func CheckDocker(ctx context.Context, r command.Runner) error {
 	version := command.Command{Name: "docker", Args: []string{"version", "--format", "{{.Server.Version}}"}}
 	if err := r.Run(ctx, version); err != nil {
+		// A stop of Mosaic is no answer of Docker.
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return fmt.Errorf("%w: %w", ErrDocker, err)
 	}
 	return nil
