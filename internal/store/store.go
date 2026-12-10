@@ -6,6 +6,8 @@
 //	projects/<name>/issues/<number>/input/
 //	projects/<name>/issues/<number>/runs/<n>/
 //	work/<name>/
+//	work/<name>.lock
+//	logs/
 package store
 
 import (
