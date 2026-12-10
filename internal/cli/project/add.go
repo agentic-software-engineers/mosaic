@@ -1,15 +1,16 @@
 package project
 
 import (
+	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
@@ -23,11 +24,11 @@ func newAdd(app *cli.App) *cobra.Command {
 	var given []string
 	cmd := &cobra.Command{
 		Use:     "add <name>",
-		Short:   "Take a project into Mosaic",
+		Short:   "Take a project into Mosaic: open it once on this machine and save it",
 		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --stack laravel-php --option kit=blank",
 		Args:    cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
-			return add(app, args[0], repo, stackName, given)
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return add(cmd.Context(), app, args[0], repo, stackName, given)
 		},
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "the https address Git clones the project from")
@@ -40,8 +41,8 @@ func newAdd(app *cli.App) *cobra.Command {
 	return cmd
 }
 
-// add takes a project into the store, with the given options of its stack and the defaults for the others.
-func add(app *cli.App, name, repo, stackName string, given []string) error {
+// add takes a project into Mosaic, with the given options of its stack and the defaults for the others.
+func add(ctx context.Context, app *cli.App, name, repo, stackName string, given []string) error {
 	named, err := options(given)
 	if err != nil {
 		return err
@@ -55,15 +56,8 @@ func add(app *cli.App, name, repo, stackName string, given []string) error {
 		return err
 	}
 	p := project.Project{Name: name, Repo: repo, Stack: stackName, Options: filled}
-	if err := project.Add(app.Store, p); err != nil {
-		return err
-	}
-	parts := []string{p.Stack}
-	for _, option := range slices.Sorted(maps.Keys(filled)) {
-		parts = append(parts, option+" "+filled[option])
-	}
-	_, err = fmt.Fprintf(app.Out, "✓ %s is added (%s)\n", name, strings.Join(parts, ", "))
-	return err
+	adding := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now}
+	return adding.Add(ctx, p)
 }
 
 // options makes the list of options out of what --option was given.

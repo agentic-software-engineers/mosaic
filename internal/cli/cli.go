@@ -9,6 +9,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -25,6 +26,8 @@ type App struct {
 	Out io.Writer
 	// Store is the folder Mosaic keeps its files in.
 	Store *store.Store
+	// Runner runs the programs of the machine: git, gh, docker.
+	Runner command.Runner
 }
 
 // Home is the folder Mosaic keeps its files in: the one MOSAIC_HOME names, else .local/share/mosaic in the home
