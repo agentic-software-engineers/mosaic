@@ -47,3 +47,7 @@ jobs:
 
       - name: Run the tests
         run: go test -race -count=1 ./...
+        env:
+          # Lets the tests that need the real git and Docker run too: they build the image of a stack
+          # and start its services.
+          MOSAIC_TEST_DOCKER: "1"
