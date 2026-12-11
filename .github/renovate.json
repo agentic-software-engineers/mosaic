@@ -98,18 +98,26 @@
       "automerge": true
     },
     {
-      "description": "A new Go version is proposed like any other update.",
+      "description": "The Go version the code is written for is raised too, not only the one to build with.",
       "matchManagers": ["gomod"],
       "matchDepNames": ["go"],
       "matchDepTypes": ["golang"],
       "rangeStrategy": "bump"
     },
     {
-      "description": "A new Go version gets the label breaking.",
+      "description": "Patch releases of Go raise only the version to build with.",
       "matchManagers": ["gomod"],
       "matchDepNames": ["go"],
       "matchDepTypes": ["golang"],
+      "matchUpdateTypes": ["patch"],
+      "enabled": false
+    },
+    {
+      "description": "A new Go version raises both lines of go.mod in one pull request with the label breaking.",
+      "matchManagers": ["gomod"],
+      "matchDepNames": ["go"],
       "matchUpdateTypes": ["minor"],
+      "groupName": "go",
       "addLabels": ["breaking"]
     },
     {
