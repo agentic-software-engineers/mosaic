@@ -1,0 +1,73 @@
+package issue
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
+)
+
+func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
+	s := shop(t)
+	entered, err := issue.Add(s, "shop", "Notes", "A page for notes.\n\n- with a title\n")
+	if err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+
+	out, err := call(s, "show", "shop", "001")
+
+	want := "001 Notes\n" +
+		"entered, " + entered.Entered.Format("2006-01-02 15:04 MST") + "\n" +
+		"\n" +
+		"A page for notes.\n\n- with a title\n"
+	if err != nil || out != want {
+		t.Errorf("issue show = %q, %v, want %q", out, err, want)
+	}
+}
+
+func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
+	s := shop(t)
+	built, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	if err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	built.State = issue.StateBuilt
+	built.Branch = "mosaic/feat/001-notes"
+	built.PullRequest = "https://example.com/team/shop/pull/7"
+	if err := issue.Save(s, "shop", built); err != nil {
+		t.Fatalf("issue.Save = %v", err)
+	}
+	for _, name := range []string{"sketch.txt", "concept.md"} {
+		if err := issue.AddInput(s, "shop", "001", document(t, name)); err != nil {
+			t.Fatalf("issue.AddInput = %v", err)
+		}
+	}
+
+	out, err := call(s, "show", "shop", "001")
+
+	want := "001 Notes\n" +
+		"built, " + built.Entered.Format("2006-01-02 15:04 MST") + "\n" +
+		"branch: mosaic/feat/001-notes\n" +
+		"pull request: https://example.com/team/shop/pull/7\n" +
+		"documents: concept.md, sketch.txt\n" +
+		"\n" +
+		"A page for notes.\n"
+	if err != nil || out != want {
+		t.Errorf("issue show = %q, %v, want %q", out, err, want)
+	}
+}
+
+func TestShowNeedsAnIssueTheProjectHolds(t *testing.T) {
+	s := shop(t)
+
+	_, missing := call(s, "show", "shop", "007")
+	_, wrong := call(s, "show", "shop", "../001")
+	_, unnamed := call(s, "show", "shop")
+
+	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(wrong, issue.ErrNumber) {
+		t.Errorf("issue show = %v for 007 and %v for ../001, want %v and %v", missing, wrong, issue.ErrNoIssue, issue.ErrNumber)
+	}
+	if want := "accepts 2 arg(s), received 1"; unnamed == nil || unnamed.Error() != want {
+		t.Errorf("issue show shop = %v, want %q", unnamed, want)
+	}
+}

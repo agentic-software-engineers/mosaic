@@ -21,7 +21,6 @@ func TestSaveWritesItsFile(t *testing.T) {
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001},
 		Options: map[string]string{"kit": "react"},
 	}
 
@@ -33,9 +32,6 @@ func TestSaveWritesItsFile(t *testing.T) {
     "name": "shop",
     "repo": "git@example.com:team/shop.git",
     "stack": "laravel-php",
-    "ports": {
-        "app": 10001
-    },
     "options": {
         "kit": "react"
     }
@@ -73,7 +69,6 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001, "vite": 10002},
 		Options: map[string]string{"kit": "react"},
 	}
 	if err := project.Save(s, want); err != nil {
@@ -162,20 +157,63 @@ func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
 	}
 }
 
+func TestAddWritesANewProject(t *testing.T) {
+	s := store.Open(t.TempDir())
+
+	if err := project.Add(s, valid()); err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+
+	got, err := project.Read(s, "shop")
+	if err != nil || !reflect.DeepEqual(got, valid()) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, valid())
+	}
+}
+
+func TestAddNeverWritesOverAProject(t *testing.T) {
+	s := store.Open(t.TempDir())
+	if err := project.Add(s, valid()); err != nil {
+		t.Fatalf("Add = %v", err)
+	}
+	second := valid()
+	second.Repo = "git@example.com:other/shop.git"
+
+	err := project.Add(s, second)
+
+	got, _ := project.Read(s, "shop")
+	if !errors.Is(err, project.ErrExists) || err.Error() != "a project of this name exists: shop" {
+		t.Errorf("Add = %v, want %q", err, "a project of this name exists: shop")
+	}
+	if !reflect.DeepEqual(got, valid()) {
+		t.Errorf("the project is now %+v, want it as it was: %+v", got, valid())
+	}
+}
+
+func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
+	root := t.TempDir()
+	wrong := valid()
+	wrong.Repo = "--upload-pack=x"
+
+	err := project.Add(store.Open(root), wrong)
+
+	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrRepo) || len(entries) != 0 {
+		t.Errorf("Add = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrRepo)
+	}
+}
+
 // valid is a project that passes every check.
 func valid() project.Project {
 	return project.Project{
 		Name:    "shop",
 		Repo:    "git@example.com:team/shop.git",
 		Stack:   "laravel-php",
-		Ports:   map[string]int{"app": 10001},
 		Options: map[string]string{"kit": "react"},
 	}
 }
 
-// many is a list of the given count of entries with valid names.
-func many[V any](count int, value V) map[string]V {
-	entries := make(map[string]V, count)
+// many is a list of the given count of options with valid names.
+func many(count int, value string) map[string]string {
+	entries := make(map[string]string, count)
 	for i := range count {
 		entries[fmt.Sprintf("entry_%d", i)] = value
 	}
@@ -197,10 +235,6 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a repo with a line break", func(p *project.Project) { p.Repo = "team/shop\nx" }, project.ErrRepo},
 		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
 		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
-		{"a port of 0", func(p *project.Project) { p.Ports["app"] = 0 }, project.ErrPorts},
-		{"a port of 65536", func(p *project.Project) { p.Ports["app"] = 65536 }, project.ErrPorts},
-		{"a port with a name that is none", func(p *project.Project) { p.Ports["APP PORT"] = 10002 }, project.ErrPorts},
-		{"51 ports", func(p *project.Project) { p.Ports = many(51, 10001) }, project.ErrPorts},
 		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
 		{"an option that starts with a hyphen", func(p *project.Project) { p.Options["kit"] = "--force" }, project.ErrOptions},
 		{"an option with a space", func(p *project.Project) { p.Options["kit"] = "react blank" }, project.ErrOptions},
@@ -226,7 +260,6 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 	p.Name = strings.Repeat("a", 40)
 	p.Repo = strings.Repeat("a", 255)
 	p.Stack = strings.Repeat("a", 40)
-	p.Ports = many(50, 65535)
 	p.Options = many(50, strings.Repeat("a", 255))
 
 	if err := project.Save(store.Open(t.TempDir()), p); err != nil {
@@ -260,10 +293,10 @@ func TestDirAndWorkDirRefuseANameThatCannotNameAFolder(t *testing.T) {
 func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		project.ErrNoProject: fault.ErrNotExist,
+		project.ErrExists:    fault.ErrExists,
 		project.ErrName:      fault.ErrInvalid,
 		project.ErrRepo:      fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,
-		project.ErrPorts:     fault.ErrInvalid,
 		project.ErrOptions:   fault.ErrInvalid,
 	}
 	for err, kind := range kinds {

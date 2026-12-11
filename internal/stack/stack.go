@@ -24,9 +24,6 @@ var ErrNoStack = fault.NotExist("no such stack")
 // ErrName is the error for a stack name that cannot name a folder.
 var ErrName = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
-// ErrPorts is the error for ports of a stack that a project cannot take.
-var ErrPorts = fault.Invalid("a stack names at most 50 ports, each once, with small letters, digits and underscores")
-
 // ErrOptions is the error for options of a stack that a project cannot take.
 var ErrOptions = fault.Invalid("a stack has at most 50 options, each with a name of small letters, digits and underscores, with 1 to 50 values, each once, and with a default that is one of the values")
 
@@ -47,9 +44,7 @@ var ErrValue = fault.Invalid("the option does not take this value")
 // Stack is what a project is made of, such as Laravel with PHP.
 type Stack struct {
 	// Name is the name of the stack's folder. It is not in the description.
-	Name string `json:"-"`
-	// Ports names the ports every project of the stack gets.
-	Ports   []string          `json:"ports"`
+	Name    string            `json:"-"`
 	Options map[string]Option `json:"options"`
 }
 
@@ -57,14 +52,6 @@ type Stack struct {
 func (s Stack) Check() error {
 	if !project.IsStackName(s.Name) {
 		return ErrName
-	}
-	if len(s.Ports) > project.MaxEntries || !unique(s.Ports) {
-		return ErrPorts
-	}
-	for _, name := range s.Ports {
-		if !project.IsEntryName(name) {
-			return ErrPorts
-		}
 	}
 	if len(s.Options) > project.MaxEntries {
 		return ErrOptions
@@ -118,7 +105,7 @@ func Read(name string) (Stack, error) {
 	}
 	s := Stack{Name: name}
 	decoder := json.NewDecoder(bytes.NewReader(data))
-	// A word the description does not know is a typing error, such as port for ports.
+	// A word the description does not know is a typing error, such as option for options.
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&s); err != nil {
 		return Stack{}, fmt.Errorf("the description of the stack %s: %w", name, err)
