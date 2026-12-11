@@ -17,10 +17,6 @@
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": false,
   "platformAutomerge": false,
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": ["on monday"]
-  },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "addLabels": ["security"],
