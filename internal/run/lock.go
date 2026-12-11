@@ -12,20 +12,21 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-// ErrBusy is the error for a project that another run has taken.
-var ErrBusy = fault.Busy("a run of this project is going")
+// ErrBusy is the error for a project that is taken: a run of it is going, or it is being added.
+var ErrBusy = fault.Busy("this project is being worked on")
 
-// Lock takes a project for one run and hands back the function that gives it free again. The operating system
-// holds the lock on the file run.lock and drops it by itself when the program ends.
+// Lock takes a project for one piece of work, a run or its adding, and hands back the function that gives it free
+// again. The project need not be saved yet. The operating system holds the lock on the file work/<name>.lock and
+// drops it by itself when the program ends.
 func Lock(s *store.Store, projectName string) (func() error, error) {
-	if _, err := project.Read(s, projectName); err != nil {
+	if err := project.CheckName(projectName); err != nil {
 		return nil, err
 	}
-	folder, err := project.Dir(s, projectName)
-	if err != nil {
+	path := s.Path("work", projectName+".lock")
+	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, err
 	}
-	file, err := os.OpenFile(filepath.Join(folder, "run.lock"), os.O_RDONLY|os.O_CREATE, 0o600)
+	file, err := os.OpenFile(path, os.O_RDONLY|os.O_CREATE, 0o600)
 	if err != nil {
 		return nil, err
 	}

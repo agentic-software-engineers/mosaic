@@ -24,8 +24,8 @@ func TestLockRefusesASecondRunUntilTheFirstGivesTheProjectFree(t *testing.T) {
 	freed := unlock()
 	again, third := run.Lock(s, "shop")
 
-	if !errors.Is(second, run.ErrBusy) || second.Error() != "a run of this project is going: shop" {
-		t.Errorf("Lock = %v while the project is taken, want %q", second, "a run of this project is going: shop")
+	if !errors.Is(second, run.ErrBusy) || second.Error() != "this project is being worked on: shop" {
+		t.Errorf("Lock = %v while the project is taken, want %q", second, "this project is being worked on: shop")
 	}
 	if freed != nil || third != nil {
 		t.Fatalf("unlock = %v and Lock = %v after it, want the project free again", freed, third)
@@ -37,7 +37,7 @@ func TestLockRefusesASecondRunUntilTheFirstGivesTheProjectFree(t *testing.T) {
 
 func TestLockOfOneProjectLeavesTheOthersFree(t *testing.T) {
 	s, _ := notes(t)
-	if err := project.Save(s, project.Project{Name: "blog", Repo: "git@example.com:team/blog.git", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "blog", Repo: "https://example.com/team/blog.git", Stack: "laravel-php"}); err != nil {
 		t.Fatalf("project.Save = %v", err)
 	}
 	shop, err := run.Lock(s, "shop")
@@ -80,18 +80,39 @@ func TestLockIsFreeAgainWhenItsProgramEndsWithoutGivingItFree(t *testing.T) {
 	}
 }
 
-func TestLockNeedsAProjectTheStoreHolds(t *testing.T) {
-	s, root := notes(t)
+func TestLockTakesAProjectThatIsNotSavedYet(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
 
-	_, missing := run.Lock(s, "blog")
-	_, named := run.Lock(s, "../shop")
+	unlock, err := run.Lock(s, "blog")
+	_, second := run.Lock(s, "blog")
 
-	_, stat := os.Stat(filepath.Join(root, "projects", "blog"))
-	if !errors.Is(missing, project.ErrNoProject) || !os.IsNotExist(stat) {
-		t.Errorf("Lock = %v and the folder of blog gives %v, want %v and no folder", missing, stat, project.ErrNoProject)
+	if err != nil || !errors.Is(second, run.ErrBusy) {
+		t.Fatalf("Lock = %v and then %v, want the project taken and the second refused with %v", err, second, run.ErrBusy)
 	}
-	if !errors.Is(named, project.ErrName) {
-		t.Errorf("Lock = %v, want %v", named, project.ErrName)
+	if err := unlock(); err != nil {
+		t.Errorf("unlock = %v", err)
+	}
+	// The lock lies beside the work folders and makes no project: the name blog stays free.
+	_, lock := os.Stat(filepath.Join(root, "work", "blog.lock"))
+	_, held := project.Read(s, "blog")
+	if lock != nil || !errors.Is(held, project.ErrNoProject) {
+		t.Errorf("the lock file gives %v and the project %v, want the file there and %v", lock, held, project.ErrNoProject)
+	}
+}
+
+func TestLockRefusesANameThatCannotNameAFolder(t *testing.T) {
+	root := t.TempDir()
+	s := store.Open(root)
+	for _, name := range []string{"", "../shop", "shop/x", "Shop", "shop.lock"} {
+		_, err := run.Lock(s, name)
+
+		if !errors.Is(err, project.ErrName) {
+			t.Errorf("name %q: Lock = %v, want %v", name, err, project.ErrName)
+		}
+	}
+	if entries, _ := os.ReadDir(root); len(entries) != 0 {
+		t.Errorf("the store holds %d entries, want nothing written", len(entries))
 	}
 }
 

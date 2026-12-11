@@ -21,8 +21,8 @@ var ErrExists = fault.Exists("a project of this name exists")
 // ErrName is the error for a project name that cannot name a folder and containers.
 var ErrName = fault.Invalid("a project name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
-// ErrRepo is the error for a repo address Git cannot be given safely.
-var ErrRepo = fault.Invalid("a repo has 3 to 255 characters without spaces and does not start with a hyphen")
+// ErrRepo is the error for a repo that is not given as an https address.
+var ErrRepo = fault.Invalid("a repo is an https address of at most 255 characters without spaces")
 
 // ErrStack is the error for a stack name that is none.
 var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
@@ -34,8 +34,9 @@ var (
 	projectName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,39}$`)
 	// A name of an option.
 	entryName = regexp.MustCompile(`^[a-z][a-z0-9_]{0,39}$`)
+	// An https address of printable characters without a space, 255 at most.
+	repoAddress = regexp.MustCompile(`^https://[!-~]{1,247}$`)
 	// Printable characters without a space, the first of them no hyphen: safe as one argument of a command.
-	repoAddress = regexp.MustCompile(`^[!-,.-~][!-~]{2,254}$`)
 	optionValue = regexp.MustCompile(`^[!-,.-~][!-~]{0,254}$`)
 )
 

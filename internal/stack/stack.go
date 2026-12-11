@@ -116,6 +116,15 @@ func Read(name string) (Stack, error) {
 	return s, nil
 }
 
+// Files is the folder of a stack as it lies in the program: its description, its Dockerfile and what its image is
+// built from.
+func Files(name string) (fs.FS, error) {
+	if _, err := Read(name); err != nil {
+		return nil, err
+	}
+	return fs.Sub(stacks.Files, name)
+}
+
 // Names lists the stacks Mosaic brings along, in the order of their names.
 func Names() []string {
 	// The folders of the stacks are part of the program: reading them does not fail.

@@ -19,7 +19,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 	s := store.Open(root)
 	p := project.Project{
 		Name:    "shop",
-		Repo:    "git@example.com:team/shop.git",
+		Repo:    "https://example.com/team/shop.git",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -30,7 +30,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 
 	want := `{
     "name": "shop",
-    "repo": "git@example.com:team/shop.git",
+    "repo": "https://example.com/team/shop.git",
     "stack": "laravel-php",
     "options": {
         "kit": "react"
@@ -47,13 +47,13 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 
-	if err := project.Save(s, project.Project{Name: "tool", Repo: "git@example.com:team/tool.git", Stack: "rust"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "tool", Repo: "https://example.com/team/tool.git", Stack: "rust"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
 	want := `{
     "name": "tool",
-    "repo": "git@example.com:team/tool.git",
+    "repo": "https://example.com/team/tool.git",
     "stack": "rust"
 }
 `
@@ -67,7 +67,7 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
 	want := project.Project{
 		Name:    "shop",
-		Repo:    "git@example.com:team/shop.git",
+		Repo:    "https://example.com/team/shop.git",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -96,7 +96,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"", "Shop", "shop 2", "2shop", "../shop", "shop/x"} {
-		err := project.Save(s, project.Project{Name: name, Repo: "git@example.com:team/shop.git", Stack: "laravel-php"})
+		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Stack: "laravel-php"})
 
 		if !errors.Is(err, project.ErrName) {
 			t.Errorf("name %q: Save = %v, want %v", name, err, project.ErrName)
@@ -110,7 +110,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestProjectNameMayHaveSmallLettersDigitsAndHyphens(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "git@example.com:team/shop.git", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Stack: "laravel-php"}); err != nil {
 		t.Errorf("Save = %v, want the name shop-2 accepted", err)
 	}
 }
@@ -119,7 +119,7 @@ func TestProjectsAreListedByName(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"shop", "blog"} {
-		if err := project.Save(s, project.Project{Name: name, Repo: "git@example.com:team/" + name + ".git", Stack: "laravel-php"}); err != nil {
+		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Stack: "laravel-php"}); err != nil {
 			t.Fatalf("Save = %v", err)
 		}
 	}
@@ -176,7 +176,7 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 		t.Fatalf("Add = %v", err)
 	}
 	second := valid()
-	second.Repo = "git@example.com:other/shop.git"
+	second.Repo = "https://example.com/other/shop.git"
 
 	err := project.Add(s, second)
 
@@ -205,7 +205,7 @@ func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
 func valid() project.Project {
 	return project.Project{
 		Name:    "shop",
-		Repo:    "git@example.com:team/shop.git",
+		Repo:    "https://example.com/team/shop.git",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -228,11 +228,15 @@ func TestSaveChecksEveryValue(t *testing.T) {
 	}{
 		{"a name of 41 characters", func(p *project.Project) { p.Name = strings.Repeat("a", 41) }, project.ErrName},
 		{"no repo", func(p *project.Project) { p.Repo = "" }, project.ErrRepo},
-		{"a repo of 2 characters", func(p *project.Project) { p.Repo = "ab" }, project.ErrRepo},
-		{"a repo of 256 characters", func(p *project.Project) { p.Repo = strings.Repeat("a", 256) }, project.ErrRepo},
-		{"a repo with a space", func(p *project.Project) { p.Repo = "team/shop --upload-pack=x" }, project.ErrRepo},
+		{"a repo that is only the start of an address", func(p *project.Project) { p.Repo = "https://" }, project.ErrRepo},
+		{"a repo of 256 characters", func(p *project.Project) { p.Repo = "https://" + strings.Repeat("a", 248) }, project.ErrRepo},
+		{"a repo with a space", func(p *project.Project) { p.Repo = "https://example.com/team/shop --upload-pack=x" }, project.ErrRepo},
 		{"a repo that starts with a hyphen", func(p *project.Project) { p.Repo = "--upload-pack=x" }, project.ErrRepo},
-		{"a repo with a line break", func(p *project.Project) { p.Repo = "team/shop\nx" }, project.ErrRepo},
+		{"a repo with a line break", func(p *project.Project) { p.Repo = "https://example.com/team/shop\nx" }, project.ErrRepo},
+		{"a repo over SSH", func(p *project.Project) { p.Repo = "git@example.com:team/shop.git" }, project.ErrRepo},
+		{"a repo over SSH with its scheme", func(p *project.Project) { p.Repo = "ssh://git@example.com/team/shop.git" }, project.ErrRepo},
+		{"a repo without encryption", func(p *project.Project) { p.Repo = "http://example.com/team/shop.git" }, project.ErrRepo},
+		{"a repo that is a folder", func(p *project.Project) { p.Repo = "/home/user/shop" }, project.ErrRepo},
 		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
 		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
 		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
@@ -258,7 +262,7 @@ func TestSaveChecksEveryValue(t *testing.T) {
 func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 	p := valid()
 	p.Name = strings.Repeat("a", 40)
-	p.Repo = strings.Repeat("a", 255)
+	p.Repo = "https://" + strings.Repeat("a", 247)
 	p.Stack = strings.Repeat("a", 40)
 	p.Options = many(50, strings.Repeat("a", 255))
 

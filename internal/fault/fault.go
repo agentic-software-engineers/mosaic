@@ -16,6 +16,8 @@ var (
 	ErrTooLarge = errors.New("too large")
 	// ErrBusy is the kind of an error about something that is in use right now.
 	ErrBusy = errors.New("busy")
+	// ErrUnavailable is the kind of an error about something Mosaic needs on the machine that is not ready.
+	ErrUnavailable = errors.New("unavailable")
 )
 
 // fault is an error with a text of its own that is of one kind.
@@ -55,4 +57,9 @@ func TooLarge(text string) error {
 // Busy is a new error of the kind ErrBusy.
 func Busy(text string) error {
 	return &fault{text: text, kind: ErrBusy}
+}
+
+// Unavailable is a new error of the kind ErrUnavailable.
+func Unavailable(text string) error {
+	return &fault{text: text, kind: ErrUnavailable}
 }

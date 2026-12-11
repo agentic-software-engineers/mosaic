@@ -9,13 +9,14 @@ import (
 )
 
 func TestEveryNewErrorHasItsTextAndItsKind(t *testing.T) {
-	kinds := []error{fault.ErrNotExist, fault.ErrInvalid, fault.ErrExists, fault.ErrTooLarge, fault.ErrBusy}
+	kinds := []error{fault.ErrNotExist, fault.ErrInvalid, fault.ErrExists, fault.ErrTooLarge, fault.ErrBusy, fault.ErrUnavailable}
 	made := []error{
 		fault.NotExist("no such project"),
 		fault.Invalid("a name has small letters"),
 		fault.Exists("the issue has a document of this name"),
 		fault.TooLarge("a document has at most 10 MB"),
 		fault.Busy("a run of this project is going"),
+		fault.Unavailable("Docker does not answer"),
 	}
 	for i, err := range made {
 		for j, kind := range kinds {
