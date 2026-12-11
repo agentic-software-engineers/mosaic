@@ -17,10 +17,6 @@
   "minimumReleaseAgeBehaviour": "timestamp-optional",
   "automerge": false,
   "platformAutomerge": false,
-  "lockFileMaintenance": {
-    "enabled": true,
-    "schedule": ["on monday"]
-  },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
     "addLabels": ["security"],
@@ -87,13 +83,18 @@
       "enabled": true
     },
     {
+      "description": "Patch and minor updates of a Go module come as one update.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require", "indirect"],
+      "separateMinorPatch": false
+    },
+    {
       "description": "Patch and minor updates of Go modules from version 1 on come as one pull request and merge automatically once the checks are green.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["require", "indirect"],
       "matchUpdateTypes": ["minor", "patch"],
       "matchCurrentVersion": "!/^v?0\\./",
       "groupName": "go modules",
-      "separateMinorPatch": false,
       "automerge": true
     },
     {
