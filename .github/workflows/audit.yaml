@@ -1,6 +1,6 @@
 name: Audit workflows
 
-# Reads the workflow files and fails on a known security mistake.
+# Reads the workflow files and fails on a known security mistake, and checks the configuration of Renovate.
 on:
   push:
     branches:
@@ -26,3 +26,10 @@ jobs:
         with:
           advanced-security: false
           annotations: true
+
+      - name: Renovate configuration
+        # Renovate's own checker, in the version the workflow Renovate runs. A configuration it refuses
+        # would stop every update of the repo.
+        uses: docker://ghcr.io/renovatebot/renovate:45.24.7
+        with:
+          args: renovate-config-validator --strict
