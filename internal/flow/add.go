@@ -91,6 +91,8 @@ func (f Flow) ready(opened folder.Folder) []step {
 
 // open are the steps from the clone of a project to its running services.
 func (f Flow) open(opened folder.Folder) []step {
+	// empty is what the clone found out, for the step behind it.
+	empty := false
 	return []step{
 		{"Clone the repo", func(ctx context.Context) error {
 			if err := opened.Clone(ctx); err != nil {
@@ -100,7 +102,14 @@ func (f Flow) open(opened folder.Folder) []step {
 			if err != nil || has {
 				return err
 			}
+			empty = true
 			return f.say("    The repo is empty.")
+		}},
+		{"Check the right to push", func(ctx context.Context) error {
+			if empty {
+				return f.say("    Left out: an empty repo holds nothing to try a push with.")
+			}
+			return opened.CheckPush(ctx)
 		}},
 		{"Lay the files of the stack", opened.Lay},
 		{"Start the services", opened.Start},

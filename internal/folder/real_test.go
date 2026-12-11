@@ -99,6 +99,14 @@ func TestWithDockerAFolderGoesFromTheCloneToRunningServicesAndAway(t *testing.T)
 	if has, err := f.HasCommits(t.Context()); err != nil || !has {
 		t.Fatalf("HasCommits = %v, %v, want the commit of the repo found", has, err)
 	}
+	// The try of a push goes well and leaves nothing in the repo it asks.
+	if err := f.CheckPush(t.Context()); err != nil {
+		t.Errorf("CheckPush = %v", err)
+	}
+	branches := command.Command{Dir: f.Project.Repo, Name: "git", Args: []string{"branch", "--list", "mosaic-probe"}}
+	if out, err := command.Output(t.Context(), command.System{}, branches); err != nil || out != "" {
+		t.Errorf("the repo has the branch %q, %v, want no branch made by the try", out, err)
+	}
 	if err := f.Lay(t.Context()); err != nil {
 		t.Fatalf("Lay = %v", err)
 	}

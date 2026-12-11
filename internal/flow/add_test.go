@@ -41,6 +41,7 @@ const (
 	build         = "docker build"
 	clone         = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
 	head          = "git rev-parse"
+	push          = "git -c credential.helper= -c credential.helper=!gh auth git-credential push"
 	lay           = "docker run --rm --volume"
 	down          = "docker compose --project-name"
 )
@@ -98,6 +99,7 @@ func (b *bench) commands() []string {
 		remove,
 		clone + " --quiet https://example.com/team/shop.git " + b.path,
 		"git rev-parse --verify --quiet HEAD",
+		push + " --dry-run --quiet origin HEAD:refs/heads/mosaic-probe",
 		"docker run --rm --volume " + b.path + ":/workspace --env MOSAIC_PROJECT=shop --env MOSAIC_IMAGE=" + b.image +
 			" --env MOSAIC_OPTION_KIT=react " + b.image + " mosaic lay",
 		compose + " up --detach --wait --wait-timeout 120",
@@ -149,6 +151,7 @@ func TestAddSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Prepare the image of laravel-php\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
+		"Check the right to push\n" +
 		"Lay the files of the stack\n" +
 		"Start the services\n" +
 		"Check the services\n" +
@@ -204,8 +207,26 @@ func TestAddSaysThatARepoIsEmptyAndAddsItTheSame(t *testing.T) {
 
 	err := b.flow.Add(t.Context(), shop())
 
-	if said := "Clone the repo\n    The repo is empty.\n"; err != nil || !strings.Contains(b.out.String(), said) || !b.saved() {
+	said := "Clone the repo\n    The repo is empty.\n" +
+		"Check the right to push\n    Left out: an empty repo holds nothing to try a push with.\n"
+	if err != nil || !strings.Contains(b.out.String(), said) || !b.saved() {
 		t.Errorf("Add = %v, saved %v and said\n%s\nwant no error, the project saved and in it\n%s", err, b.saved(), b.out.String(), said)
+	}
+	for _, call := range b.machine.Calls {
+		if strings.HasPrefix(call, push) {
+			t.Errorf("the command %q ran, want no push tried on an empty repo", call)
+		}
+	}
+}
+
+func TestAddRefusesASignInThatMayNotPushToTheRepo(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(push, commandtest.Fail(128))
+
+	err := b.flow.Add(t.Context(), shop())
+
+	if !errors.Is(err, folder.ErrPush) || !strings.HasPrefix(err.Error(), "Check the right to push: ") || b.saved() || !b.gone() {
+		t.Errorf("Add = %v, saved %v, the folder gone %v, want the missing right named, nothing saved and the folder gone", err, b.saved(), b.gone())
 	}
 }
 
@@ -219,9 +240,10 @@ func TestAddEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 	}{
 		{"the clone", clone, "Clone the repo", 5},
 		{"the look for a commit", head, "Clone the repo", 6},
-		{"the laying", lay, "Lay the files of the stack", 7},
-		{"the start of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up", "Start the services", 8},
-		{"the check of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml exec", "Check the services", 9},
+		{"the try of a push", push, "Check the right to push", 7},
+		{"the laying", lay, "Lay the files of the stack", 8},
+		{"the start of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up", "Start the services", 9},
+		{"the check of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml exec", "Check the services", 10},
 	}
 	for _, c := range cases {
 		b := newBench(t)
