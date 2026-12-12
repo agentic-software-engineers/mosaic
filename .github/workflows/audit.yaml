@@ -30,6 +30,6 @@ jobs:
       - name: Renovate configuration
         # Renovate's own checker, in the version the workflow Renovate runs. A configuration it refuses
         # would stop every update of the repo.
-        uses: docker://ghcr.io/renovatebot/renovate:45.30.2
+        uses: docker://ghcr.io/renovatebot/renovate:45.30.9
         with:
           args: renovate-config-validator --strict
