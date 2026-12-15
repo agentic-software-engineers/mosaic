@@ -5,4 +5,8 @@
   </picture>
 </p>
 
-# mosaic
+<p align="center">
+  <img src="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/projects/mosaic/logo/mark/color.svg" alt="mosaic logo" width="170">
+</p>
+
+<h1 align="center">mosaic</h1>
