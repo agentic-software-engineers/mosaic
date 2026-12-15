@@ -1,1 +1,8 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/ase/badge/dark.png">
+    <img src="https://raw.githubusercontent.com/agentic-software-engineers/artwork/main/ase/badge/light.png" alt="Built by agents, harnessed by Agentic Software Engineers" width="100%">
+  </picture>
+</p>
+
 # mosaic
