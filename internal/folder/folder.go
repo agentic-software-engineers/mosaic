@@ -1,8 +1,8 @@
 // Package folder is the project folder of one piece of work: the code from Git, the files of the stack from its
 // image, the services in containers. And it takes all of it away again.
 //
-// Every step is one command of gh, git or docker, the same a developer would type by hand. A step says whether it
-// succeeded by the exit code of its command, never by what the command printed.
+// Every step is one command of git, docker or the program of the Git host, the same a developer would type by
+// hand. A step says whether it succeeded by the exit code of its command, never by what the command printed.
 package folder
 
 import (
@@ -18,6 +18,7 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -25,11 +26,8 @@ import (
 // ErrPath is the error for a data folder Docker cannot be given.
 var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon in its path")
 
-// ErrSignIn is the error for a host of a repo that gh has no sign-in for.
-var ErrSignIn = fault.Unavailable("gh is not signed in to the host of the repo: sign in with gh auth login")
-
-// ErrPush is the error for a sign-in of gh that may not write to the repo.
-var ErrPush = fault.Unavailable("the sign-in of gh may not push to the repo: its token needs the right to write the contents")
+// ErrPush is the error for a sign-in at the Git host that may not write to the repo.
+var ErrPush = fault.Unavailable("the sign-in at the Git host may not push to the repo: its token needs the right to write the contents")
 
 // ErrHost is the error for a repo address that names no host.
 var ErrHost = fault.Invalid("the address of the repo names no host")
@@ -42,6 +40,8 @@ type Folder struct {
 	// Path is where the folder lies: work/<name> in the store.
 	Path    string
 	Project project.Project
+	// Host is the kind of Git host the repo of the project lies at.
+	Host host.Host
 	// Image is the image of the project's stack.
 	Image string
 	// Name names the containers, networks and volumes of the folder, so that they meet no others on the machine.
@@ -55,6 +55,10 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	if err != nil {
 		return Folder{}, err
 	}
+	at, err := host.Of(p.Host)
+	if err != nil {
+		return Folder{}, err
+	}
 	// Docker reads a colon in the path of a folder as the border to the path in the container.
 	if strings.Contains(path, ":") {
 		return Folder{}, fmt.Errorf("%w: %s", ErrPath, path)
@@ -62,10 +66,11 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	// The same project in the same store always gets the same name, so its containers are found again. The path
 	// of the store is part of it: two stores can each hold a project of one name.
 	mark := sha256.Sum256([]byte(s.Path() + "\x00" + p.Name))
-	return Folder{Path: path, Project: p, Image: image, Name: fmt.Sprintf("mosaic-%x", mark[:6]), Runner: r}, nil
+	return Folder{Path: path, Project: p, Host: at, Image: image, Name: fmt.Sprintf("mosaic-%x", mark[:6]), Runner: r}, nil
 }
 
-// CheckSignIn asks gh whether it is signed in to the host of the repo. Git gets its token from there.
+// CheckSignIn asks the Git host whether it is signed in to the server the address of the repo names. Git gets its
+// token from there.
 func (f Folder) CheckSignIn(ctx context.Context) error {
 	address, err := url.Parse(f.Project.Repo)
 	if err != nil {
@@ -74,39 +79,13 @@ func (f Folder) CheckSignIn(ctx context.Context) error {
 	if address.Hostname() == "" {
 		return fmt.Errorf("%w: %s", ErrHost, f.Project.Repo)
 	}
-	status, err := command.Command{Name: "gh", Args: []string{"auth", "status", "--hostname"}}.
-		WithValues(strings.ToLower(address.Hostname()))
-	if err != nil {
-		return err
-	}
-	if err := f.Runner.Run(ctx, status); err != nil {
-		// A stop of Mosaic is no answer of gh.
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: %w", ErrSignIn, err)
-	}
-	return nil
-}
-
-// git is a command of Git that talks to the host of the repo. Git asks gh for the token, for this one command
-// only: nothing is written into the Git settings of the user.
-func git(dir string, args ...string) command.Command {
-	// The empty helper drops every helper the user has set, so only gh answers.
-	token := []string{"-c", "credential.helper=", "-c", "credential.helper=!gh auth git-credential"}
-	return command.Command{
-		Dir:  dir,
-		Name: "git",
-		Args: append(token, args...),
-		// Without a sign-in Git fails, it never asks in the terminal.
-		Set: []string{"GIT_TERMINAL_PROMPT=0"},
-	}
+	return f.Host.CheckSignIn(ctx, f.Runner, strings.ToLower(address.Hostname()))
 }
 
 // Clone fetches the code of the project into the folder.
 func (f Folder) Clone(ctx context.Context) error {
 	parent := filepath.Dir(f.Path)
-	clone, err := git(parent, "clone", "--quiet").WithValues(f.Project.Repo, f.Path)
+	clone, err := f.Host.Git(parent, "clone", "--quiet").WithValues(f.Project.Repo, f.Path)
 	if err != nil {
 		return err
 	}
@@ -116,10 +95,10 @@ func (f Folder) Clone(ctx context.Context) error {
 	return f.Runner.Run(ctx, clone)
 }
 
-// CheckPush asks the host of the repo whether the sign-in of gh may push to it. Git goes through a push that
+// CheckPush asks the host of the repo whether its sign-in may push to it. Git goes through a push that
 // transfers nothing: the host answers the question, and the repo stays as it is. It needs a commit in the folder.
 func (f Folder) CheckPush(ctx context.Context) error {
-	probe := git(f.Path, "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
+	probe := f.Host.Git(f.Path, "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
 	if err := f.Runner.Run(ctx, probe); err != nil {
 		// A stop of Mosaic is no answer of the host.
 		if ctx.Err() != nil {

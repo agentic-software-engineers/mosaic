@@ -35,7 +35,7 @@ func callOn(machine *commandtest.Fake, s *store.Store, args ...string) (string, 
 
 // shop are the words that add the project shop.
 func shop(more ...string) []string {
-	return append([]string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, more...)
+	return append([]string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, more...)
 }
 
 func TestAddTakesAProjectWithTheDefaultsOfItsStack(t *testing.T) {
@@ -46,6 +46,7 @@ func TestAddTakesAProjectWithTheDefaultsOfItsStack(t *testing.T) {
 	want := project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -75,13 +76,15 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		args []string
 		want error
 	}{
-		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "rust"}, stack.ErrNoStack},
+		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "rust"}, stack.ErrNoStack},
+		{"a host Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "gitlab", "--stack", "laravel-php"}, project.ErrHost},
+		{"a host as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "my own server", "--stack", "laravel-php"}, project.ErrHost},
 		{"an option the stack does not have", shop("--option", "kitt=react"), stack.ErrOption},
 		{"a value the option does not take", shop("--option", "kit=--force"), stack.ErrValue},
 		{"an option without a value", shop("--option", "kit"), ErrOption},
 		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
-		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, project.ErrName},
-		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--stack", "laravel-php"}, project.ErrRepo},
+		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, project.ErrName},
+		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--host", "github", "--stack", "laravel-php"}, project.ErrRepo},
 	}
 	for _, c := range cases {
 		s := store.Open(t.TempDir())
@@ -94,16 +97,17 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 	}
 }
 
-func TestAddNeedsItsNameItsRepoAndItsStack(t *testing.T) {
+func TestAddNeedsItsNameItsRepoItsHostAndItsStack(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, "accepts 1 arg(s), received 0"},
+		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, "accepts 1 arg(s), received 0"},
 		{"two names", shop("blog"), "accepts 1 arg(s), received 2"},
-		{"no repo", []string{"add", "shop", "--stack", "laravel-php"}, `required flag(s) "repo" not set`},
-		{"no repo and no stack", []string{"add", "shop"}, `required flag(s) "repo", "stack" not set`},
+		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "laravel-php"}, `required flag(s) "repo" not set`},
+		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php"}, `required flag(s) "host" not set`},
+		{"nothing but the name", []string{"add", "shop"}, `required flag(s) "host", "repo", "stack" not set`},
 		{"a switch the command does not have", shop("--kit", "blank"), "unknown flag: --kit"},
 	}
 	for _, c := range cases {

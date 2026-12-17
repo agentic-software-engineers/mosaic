@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -20,6 +21,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 	p := project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -31,6 +33,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 	want := `{
     "name": "shop",
     "repo": "https://example.com/team/shop.git",
+    "host": "github",
     "stack": "laravel-php",
     "options": {
         "kit": "react"
@@ -47,13 +50,14 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 
-	if err := project.Save(s, project.Project{Name: "tool", Repo: "https://example.com/team/tool.git", Stack: "rust"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "tool", Repo: "https://example.com/team/tool.git", Host: "github", Stack: "rust"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
 	want := `{
     "name": "tool",
     "repo": "https://example.com/team/tool.git",
+    "host": "github",
     "stack": "rust"
 }
 `
@@ -68,6 +72,7 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 	want := project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -96,7 +101,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"", "Shop", "shop 2", "2shop", "../shop", "shop/x"} {
-		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Stack: "laravel-php"})
+		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"})
 
 		if !errors.Is(err, project.ErrName) {
 			t.Errorf("name %q: Save = %v, want %v", name, err, project.ErrName)
@@ -110,7 +115,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestProjectNameMayHaveSmallLettersDigitsAndHyphens(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"}); err != nil {
 		t.Errorf("Save = %v, want the name shop-2 accepted", err)
 	}
 }
@@ -119,7 +124,7 @@ func TestProjectsAreListedByName(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"shop", "blog"} {
-		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Stack: "laravel-php"}); err != nil {
+		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Host: "github", Stack: "laravel-php"}); err != nil {
 			t.Fatalf("Save = %v", err)
 		}
 	}
@@ -206,6 +211,7 @@ func valid() project.Project {
 	return project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -237,6 +243,11 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a repo over SSH with its scheme", func(p *project.Project) { p.Repo = "ssh://git@example.com/team/shop.git" }, project.ErrRepo},
 		{"a repo without encryption", func(p *project.Project) { p.Repo = "http://example.com/team/shop.git" }, project.ErrRepo},
 		{"a repo that is a folder", func(p *project.Project) { p.Repo = "/home/user/shop" }, project.ErrRepo},
+		{"no host", func(p *project.Project) { p.Host = "" }, project.ErrHost},
+		{"a host Mosaic has no way to", func(p *project.Project) { p.Host = "gitlab" }, project.ErrHost},
+		{"a host with a capital letter", func(p *project.Project) { p.Host = "GitHub" }, project.ErrHost},
+		{"a host that is the name of a machine", func(p *project.Project) { p.Host = "github.com" }, project.ErrHost},
+		{"a host that starts with a hyphen", func(p *project.Project) { p.Host = "--upload-pack=x" }, project.ErrHost},
 		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
 		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
 		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
@@ -300,6 +311,7 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 		project.ErrExists:    fault.ErrExists,
 		project.ErrName:      fault.ErrInvalid,
 		project.ErrRepo:      fault.ErrInvalid,
+		project.ErrHost:      fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,
 		project.ErrOptions:   fault.ErrInvalid,
 	}
@@ -310,6 +322,25 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 	}
 	if _, err := project.Read(store.Open(t.TempDir()), "shop"); !errors.Is(err, fault.ErrNotExist) {
 		t.Errorf("Read of a missing project = %v, want an error of the kind %q", err, fault.ErrNotExist)
+	}
+}
+
+func TestTheErrorOfAHostNamesEveryKindThereIs(t *testing.T) {
+	want := "the Git host of a project is one of: " + strings.Join(host.Names(), ", ")
+
+	if project.ErrHost.Error() != want {
+		t.Errorf("ErrHost reads %q, want %q", project.ErrHost, want)
+	}
+}
+
+func TestAProjectTakesEveryKindOfHostThereIs(t *testing.T) {
+	for _, name := range host.Names() {
+		p := valid()
+		p.Host = name
+
+		if err := p.Check(); err != nil {
+			t.Errorf("host %q: Check = %v, want the project accepted", name, err)
+		}
 	}
 }
 

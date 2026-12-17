@@ -16,6 +16,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
@@ -51,6 +52,7 @@ func shop() project.Project {
 	return project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -272,7 +274,7 @@ func TestAddStartsNothingOnAMachineThatIsNotReady(t *testing.T) {
 		ran         int
 	}{
 		{"Docker does not answer", dockerVersion, image.ErrDocker, 1},
-		{"gh is not signed in", signIn, folder.ErrSignIn, 2},
+		{"gh is not signed in", signIn, host.ErrSignIn, 2},
 		{"the image cannot be built", build, nil, 4},
 	}
 	for _, c := range cases {
