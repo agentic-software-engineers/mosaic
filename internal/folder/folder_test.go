@@ -27,6 +27,7 @@ func shop() project.Project {
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
 		Stack:   "laravel-php",
+		Agent:   "claude",
 		Options: map[string]string{"kit": "react", "database": "postgres"},
 	}
 }

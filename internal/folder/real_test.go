@@ -64,7 +64,7 @@ func opened(t *testing.T, r command.Runner, address string) folder.Folder {
 	if err != nil {
 		t.Fatalf("image.Ensure = %v", err)
 	}
-	p := project.Project{Name: "shop", Repo: address, Host: "github", Stack: "laravel-php", Options: map[string]string{"kit": "react"}}
+	p := project.Project{Name: "shop", Repo: address, Host: "github", Stack: "laravel-php", Agent: "claude", Options: map[string]string{"kit": "react"}}
 	f, err := folder.Open(store.Open(t.TempDir()), p, built, r)
 	if err != nil {
 		t.Fatalf("Open = %v", err)

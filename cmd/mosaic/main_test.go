@@ -61,7 +61,7 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 		return command.Exit{Command: c.String(), Code: 128}
 	})
 
-	code := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, &stdout, &stderr, machine)
+	code := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, &stdout, &stderr, machine)
 
 	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
 	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
@@ -100,7 +100,7 @@ func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
 	var stdout, stderr bytes.Buffer
 	steps := [][]string{
-		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"},
+		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "claude"},
 		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes."},
 	}
 	for _, step := range steps {

@@ -116,7 +116,7 @@ func shop(t *testing.T) (*store.Store, string) {
 	t.Helper()
 	root := t.TempDir()
 	s := store.Open(root)
-	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
 		t.Fatalf("project.Save = %v", err)
 	}
 	return s, root

@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -31,6 +32,9 @@ var ErrHost = fault.Invalid("the Git host of a project is one of: " + strings.Jo
 
 // ErrStack is the error for a stack name that is none.
 var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
+
+// ErrAgent is the error for an agent Mosaic has no way to.
+var ErrAgent = fault.Invalid("the agent of a project is one of: " + strings.Join(agent.Names(), ", "))
 
 // ErrOptions is the error for options that cannot be passed on safely.
 var ErrOptions = fault.Invalid("a project has at most 50 options, each with a name of small letters, digits and underscores and a value of 1 to 255 characters without spaces that does not start with a hyphen")
@@ -56,6 +60,8 @@ type Project struct {
 	// Host is the kind of Git host the repo lies at, one of host.Names: it says which program holds the sign-in.
 	Host  string `json:"host"`
 	Stack string `json:"stack"`
+	// Agent is the coding agent that builds the issues of the project, one of agent.Names.
+	Agent string `json:"agent"`
 	// Options are what the stack lets the developer choose, by name.
 	Options map[string]string `json:"options,omitempty"`
 }
@@ -73,6 +79,9 @@ func (p Project) Check() error {
 	}
 	if !projectName.MatchString(p.Stack) {
 		return ErrStack
+	}
+	if _, err := agent.Of(p.Agent); err != nil {
+		return ErrAgent
 	}
 	if len(p.Options) > MaxEntries {
 		return ErrOptions
