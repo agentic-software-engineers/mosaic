@@ -20,7 +20,7 @@ const removalTime = 2 * time.Minute
 // Flow is what a piece of work is done with.
 type Flow struct {
 	Store *store.Store
-	// Runner runs the programs of the machine: git, gh, docker.
+	// Runner runs the programs of the machine: git, docker and the program of the Git host.
 	Runner command.Runner
 	// Out takes what the developer reads while the work goes on.
 	Out io.Writer

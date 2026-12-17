@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -324,21 +325,22 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 	}
 }
 
-func TestTheHostsAreAFixedListThatTheErrorNames(t *testing.T) {
-	hosts := project.Hosts()
+func TestTheErrorOfAHostNamesEveryKindThereIs(t *testing.T) {
+	want := "the Git host of a project is one of: " + strings.Join(host.Names(), ", ")
 
-	if want := []string{"github"}; !reflect.DeepEqual(hosts, want) {
-		t.Errorf("Hosts = %v, want %v", hosts, want)
-	}
-	if want := "the Git host of a project is one of: github"; project.ErrHost.Error() != want {
+	if project.ErrHost.Error() != want {
 		t.Errorf("ErrHost reads %q, want %q", project.ErrHost, want)
 	}
-	// The list handed out is a copy: changing it changes no rule.
-	hosts[0] = "gitlab"
-	p := valid()
-	p.Host = "gitlab"
-	if err := p.Check(); !errors.Is(err, project.ErrHost) {
-		t.Errorf("Check = %v after the handed-out list was changed, want %v", err, project.ErrHost)
+}
+
+func TestAProjectTakesEveryKindOfHostThereIs(t *testing.T) {
+	for _, name := range host.Names() {
+		p := valid()
+		p.Host = name
+
+		if err := p.Check(); err != nil {
+			t.Errorf("host %q: Check = %v, want the project accepted", name, err)
+		}
 	}
 }
 

@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"io/fs"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
@@ -26,8 +26,8 @@ var ErrName = fault.Invalid("a project name starts with a small letter, has only
 // ErrRepo is the error for a repo that is not given as an https address.
 var ErrRepo = fault.Invalid("a repo is an https address of at most 255 characters without spaces")
 
-// ErrHost is the error for a Git host Mosaic has no way to.
-var ErrHost = fault.Invalid("the Git host of a project is one of: " + strings.Join(hosts, ", "))
+// ErrHost is the error for a kind of Git host Mosaic has no way to.
+var ErrHost = fault.Invalid("the Git host of a project is one of: " + strings.Join(host.Names(), ", "))
 
 // ErrStack is the error for a stack name that is none.
 var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
@@ -45,9 +45,6 @@ var (
 	optionValue = regexp.MustCompile(`^[!-,.-~][!-~]{0,254}$`)
 )
 
-// hosts are the kinds of Git host Mosaic has a way to. A project names exactly one of them.
-var hosts = []string{"github"}
-
 // MaxEntries is the highest count of options of a project.
 const MaxEntries = 50
 
@@ -56,7 +53,7 @@ type Project struct {
 	Name string `json:"name"`
 	// Repo is the address Git clones the project from.
 	Repo string `json:"repo"`
-	// Host is the kind of Git host the repo lies at: it says how Mosaic signs in, pushes and opens a pull request.
+	// Host is the kind of Git host the repo lies at, one of host.Names: it says which program holds the sign-in.
 	Host  string `json:"host"`
 	Stack string `json:"stack"`
 	// Options are what the stack lets the developer choose, by name.
@@ -71,7 +68,7 @@ func (p Project) Check() error {
 	if !repoAddress.MatchString(p.Repo) {
 		return ErrRepo
 	}
-	if !slices.Contains(hosts, p.Host) {
+	if _, err := host.Of(p.Host); err != nil {
 		return ErrHost
 	}
 	if !projectName.MatchString(p.Stack) {
@@ -94,11 +91,6 @@ func CheckName(name string) error {
 		return ErrName
 	}
 	return nil
-}
-
-// Hosts lists the kinds of Git host a project can name.
-func Hosts() []string {
-	return slices.Clone(hosts)
 }
 
 // IsStackName reports whether a text can name a stack.

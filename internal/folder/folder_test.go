@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -133,8 +134,8 @@ func TestCheckSignInNamesAHostGhIsNotSignedInTo(t *testing.T) {
 
 		err := f.CheckSignIn(t.Context())
 
-		if !errors.Is(err, folder.ErrSignIn) || !errors.Is(err, fault.ErrUnavailable) {
-			t.Errorf("%s: CheckSignIn = %v, want %v, of the kind %v", name, err, folder.ErrSignIn, fault.ErrUnavailable)
+		if !errors.Is(err, host.ErrSignIn) || !errors.Is(err, fault.ErrUnavailable) {
+			t.Errorf("%s: CheckSignIn = %v, want %v, of the kind %v", name, err, host.ErrSignIn, fault.ErrUnavailable)
 		}
 	}
 }
@@ -423,7 +424,7 @@ func TestCheckSignInHandsBackAStopAsAStop(t *testing.T) {
 
 	err := f.CheckSignIn(ctx)
 
-	if !errors.Is(err, context.Canceled) || errors.Is(err, folder.ErrSignIn) {
+	if !errors.Is(err, context.Canceled) || errors.Is(err, host.ErrSignIn) {
 		t.Errorf("CheckSignIn = %v, want the stop and no word about a missing sign-in", err)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
@@ -20,7 +21,7 @@ var ErrOption = fault.Invalid("an option is given once, as name=value")
 
 // newAdd is the command mosaic project add.
 func newAdd(app *cli.App) *cobra.Command {
-	var repo, host, stackName string
+	var repo, hostName, stackName string
 	var given []string
 	cmd := &cobra.Command{
 		Use:     "add <name>",
@@ -28,11 +29,11 @@ func newAdd(app *cli.App) *cobra.Command {
 		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --host github --stack laravel-php --option kit=blank",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return add(cmd.Context(), app, project.Project{Name: args[0], Repo: repo, Host: host, Stack: stackName}, given)
+			return add(cmd.Context(), app, project.Project{Name: args[0], Repo: repo, Host: hostName, Stack: stackName}, given)
 		},
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "the https address Git clones the project from")
-	cmd.Flags().StringVar(&host, "host", "", "the kind of Git host the repo lies at, one of: "+strings.Join(project.Hosts(), ", "))
+	cmd.Flags().StringVar(&hostName, "host", "", "the kind of Git host the repo lies at, one of: "+strings.Join(host.Names(), ", "))
 	cmd.Flags().StringVar(&stackName, "stack", "", "what the project is made of, one of mosaic stack list")
 	cmd.Flags().StringArrayVar(&given, "option", nil, "an option of the stack as name=value, once per option")
 	for _, required := range []string{"repo", "host", "stack"} {

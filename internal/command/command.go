@@ -1,4 +1,5 @@
-// Package command runs the programs Mosaic drives: git, docker, gh and the scripts it lays into a project folder.
+// Package command runs the programs Mosaic drives: git, docker, the program of the Git host and the scripts it lays
+// into a project folder.
 package command
 
 import (
