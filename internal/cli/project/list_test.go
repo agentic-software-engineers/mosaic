@@ -10,8 +10,8 @@ import (
 func TestListWritesTheProjectsByNameInColumns(t *testing.T) {
 	s := store.Open(t.TempDir())
 	for _, p := range []project.Project{
-		{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"},
-		{Name: "a-long-name", Repo: "https://example.com/team/long.git", Host: "github", Stack: "rust"},
+		{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"},
+		{Name: "a-long-name", Repo: "https://example.com/team/long.git", Host: "github", Stack: "rust", Agent: "claude"},
 	} {
 		if err := project.Add(s, p); err != nil {
 			t.Fatalf("project.Add = %v", err)

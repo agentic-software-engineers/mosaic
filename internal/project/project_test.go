@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
@@ -23,6 +24,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
 		Stack:   "laravel-php",
+		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
 
@@ -35,6 +37,7 @@ func TestSaveWritesItsFile(t *testing.T) {
     "repo": "https://example.com/team/shop.git",
     "host": "github",
     "stack": "laravel-php",
+    "agent": "claude",
     "options": {
         "kit": "react"
     }
@@ -50,7 +53,7 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 
-	if err := project.Save(s, project.Project{Name: "tool", Repo: "https://example.com/team/tool.git", Host: "github", Stack: "rust"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "tool", Repo: "https://example.com/team/tool.git", Host: "github", Stack: "rust", Agent: "claude"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
@@ -58,7 +61,8 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
     "name": "tool",
     "repo": "https://example.com/team/tool.git",
     "host": "github",
-    "stack": "rust"
+    "stack": "rust",
+    "agent": "claude"
 }
 `
 	got, err := os.ReadFile(filepath.Join(root, "projects", "tool", "project.json"))
@@ -74,6 +78,7 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
 		Stack:   "laravel-php",
+		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
 	if err := project.Save(s, want); err != nil {
@@ -101,7 +106,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"", "Shop", "shop 2", "2shop", "../shop", "shop/x"} {
-		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"})
+		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"})
 
 		if !errors.Is(err, project.ErrName) {
 			t.Errorf("name %q: Save = %v, want %v", name, err, project.ErrName)
@@ -115,7 +120,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestProjectNameMayHaveSmallLettersDigitsAndHyphens(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
 		t.Errorf("Save = %v, want the name shop-2 accepted", err)
 	}
 }
@@ -124,7 +129,7 @@ func TestProjectsAreListedByName(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"shop", "blog"} {
-		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Host: "github", Stack: "laravel-php"}); err != nil {
+		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
 			t.Fatalf("Save = %v", err)
 		}
 	}
@@ -213,6 +218,7 @@ func valid() project.Project {
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
 		Stack:   "laravel-php",
+		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
 }
@@ -250,6 +256,11 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a host that starts with a hyphen", func(p *project.Project) { p.Host = "--upload-pack=x" }, project.ErrHost},
 		{"no stack", func(p *project.Project) { p.Stack = "" }, project.ErrStack},
 		{"a stack with a capital letter", func(p *project.Project) { p.Stack = "Laravel" }, project.ErrStack},
+		{"no agent", func(p *project.Project) { p.Agent = "" }, project.ErrAgent},
+		{"an agent Mosaic has no way to", func(p *project.Project) { p.Agent = "codex" }, project.ErrAgent},
+		{"an agent with a capital letter", func(p *project.Project) { p.Agent = "Claude" }, project.ErrAgent},
+		{"an agent that is the name of a model", func(p *project.Project) { p.Agent = "claude-fable-5-2" }, project.ErrAgent},
+		{"an agent that starts with a hyphen", func(p *project.Project) { p.Agent = "--print" }, project.ErrAgent},
 		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
 		{"an option that starts with a hyphen", func(p *project.Project) { p.Options["kit"] = "--force" }, project.ErrOptions},
 		{"an option with a space", func(p *project.Project) { p.Options["kit"] = "react blank" }, project.ErrOptions},
@@ -312,6 +323,7 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 		project.ErrName:      fault.ErrInvalid,
 		project.ErrRepo:      fault.ErrInvalid,
 		project.ErrHost:      fault.ErrInvalid,
+		project.ErrAgent:     fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,
 		project.ErrOptions:   fault.ErrInvalid,
 	}
@@ -330,6 +342,25 @@ func TestTheErrorOfAHostNamesEveryKindThereIs(t *testing.T) {
 
 	if project.ErrHost.Error() != want {
 		t.Errorf("ErrHost reads %q, want %q", project.ErrHost, want)
+	}
+}
+
+func TestTheErrorOfAnAgentNamesEveryAgentThereIs(t *testing.T) {
+	want := "the agent of a project is one of: " + strings.Join(agent.Names(), ", ")
+
+	if project.ErrAgent.Error() != want {
+		t.Errorf("ErrAgent reads %q, want %q", project.ErrAgent, want)
+	}
+}
+
+func TestAProjectTakesEveryAgentThereIs(t *testing.T) {
+	for _, name := range agent.Names() {
+		p := valid()
+		p.Agent = name
+
+		if err := p.Check(); err != nil {
+			t.Errorf("agent %q: Check = %v, want the project accepted", name, err)
+		}
 	}
 }
 
