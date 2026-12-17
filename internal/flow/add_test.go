@@ -51,6 +51,7 @@ func shop() project.Project {
 	return project.Project{
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
+		Host:    "github",
 		Stack:   "laravel-php",
 		Options: map[string]string{"kit": "react"},
 	}
