@@ -2,10 +2,12 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"os"
 	"strings"
 	"testing"
 
+	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 )
 
@@ -47,6 +49,26 @@ func TestRunPrintsAnErrorOnceAndEndsWithOne(t *testing.T) {
 
 	if want := "✗ unknown command \"lsit\" for \"mosaic stack\"\n"; out != "" || errOut != want || code != 1 {
 		t.Errorf("mosaic stack lsit = %q, the error %q and the code %d, want nothing, %q and 1", out, errOut, code, want)
+	}
+}
+
+func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
+	t.Setenv("MOSAIC_HOME", t.TempDir())
+	var stdout, stderr bytes.Buffer
+	machine := &commandtest.Fake{}
+	machine.On("git -c credential.helper= -c credential.helper=!gh auth git-credential clone", func(_ context.Context, c command.Command) error {
+		_, _ = c.Err.Write([]byte("remote: Not Found\nfatal: repository \x1b[31mnot found\n"))
+		return command.Exit{Command: c.String(), Code: 128}
+	})
+
+	code := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, &stdout, &stderr, machine)
+
+	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
+	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
+		t.Fatalf("mosaic project add = the code %d and the error %q, want 1 and the failed step with two lines below it", code, stderr.String())
+	}
+	if lines[1] != "    remote: Not Found" || lines[2] != "    fatal: repository \\x1b[31mnot found" {
+		t.Errorf("below the error stand %q and %q, want the last lines of git, set in, with the control character made visible", lines[1], lines[2])
 	}
 }
 

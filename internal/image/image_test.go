@@ -11,7 +11,6 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
-	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
@@ -129,47 +128,5 @@ func TestEnsureNeedsAStackMosaicBringsAlong(t *testing.T) {
 
 	if !errors.Is(err, stack.ErrNoStack) || len(docker.Calls) != 0 {
 		t.Errorf("Ensure = %v after the commands %v, want %v and no command", err, docker.Calls, stack.ErrNoStack)
-	}
-}
-
-func TestCheckDockerAsksDockerForItsVersion(t *testing.T) {
-	docker := &commandtest.Fake{}
-
-	err := image.CheckDocker(t.Context(), docker)
-
-	if calls := []string{"docker version --format {{.Server.Version}}"}; err != nil || !reflect.DeepEqual(docker.Calls, calls) {
-		t.Errorf("CheckDocker = %v after the commands %v, want no error after %v", err, docker.Calls, calls)
-	}
-}
-
-func TestCheckDockerNamesADockerThatDoesNotAnswer(t *testing.T) {
-	answers := map[string]commandtest.Answer{
-		"a Docker that is not running":   commandtest.Fail(1),
-		"a Docker that is not installed": func(context.Context, command.Command) error { return os.ErrNotExist },
-	}
-	for name, answer := range answers {
-		docker := &commandtest.Fake{}
-		docker.On("docker version", answer)
-
-		err := image.CheckDocker(t.Context(), docker)
-
-		if !errors.Is(err, image.ErrDocker) || !errors.Is(err, fault.ErrUnavailable) {
-			t.Errorf("%s: CheckDocker = %v, want %v, of the kind %v", name, err, image.ErrDocker, fault.ErrUnavailable)
-		}
-	}
-}
-
-func TestCheckDockerHandsBackAStopAsAStop(t *testing.T) {
-	docker := &commandtest.Fake{}
-	ctx, stop := context.WithCancel(t.Context())
-	docker.On("docker version", func(ctx context.Context, _ command.Command) error {
-		stop()
-		return ctx.Err()
-	})
-
-	err := image.CheckDocker(ctx, docker)
-
-	if !errors.Is(err, context.Canceled) || errors.Is(err, image.ErrDocker) {
-		t.Errorf("CheckDocker = %v, want the stop and no word about a Docker that does not answer", err)
 	}
 }

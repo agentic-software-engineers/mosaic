@@ -69,15 +69,10 @@ func (f Flow) Add(ctx context.Context, p project.Project) (err error) {
 	return f.say("✓ %s is added", p.Name)
 }
 
-// ready are the steps that make the machine ready for a project folder. They make no folder themselves.
+// ready are the steps that make the machine ready for a project folder. They make no folder themselves. Nothing is
+// asked beforehand: a Docker that does not answer or a sign-in that is missing fails the first step that needs it.
 func (f Flow) ready(opened folder.Folder) []step {
 	return []step{
-		{"Check Docker and the sign-in", func(ctx context.Context) error {
-			if err := image.CheckDocker(ctx, opened.Runner); err != nil {
-				return err
-			}
-			return opened.CheckSignIn(ctx)
-		}},
 		{"Prepare the image of " + opened.Project.Stack, func(ctx context.Context) error {
 			_, built, err := image.Ensure(ctx, opened.Runner, opened.Project.Stack)
 			if err != nil || !built {

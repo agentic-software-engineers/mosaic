@@ -1,14 +1,11 @@
 package host_test
 
 import (
-	"context"
 	"errors"
-	"os"
 	"reflect"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
-	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 )
@@ -54,71 +51,6 @@ func TestOfRefusesWhatIsNoKindAndNamesTheKinds(t *testing.T) {
 	}
 }
 
-func TestCheckSignInAsksTheProgramOfTheHostForTheServer(t *testing.T) {
-	machine := &commandtest.Fake{}
-
-	err := github(t).CheckSignIn(t.Context(), machine, "example.com")
-
-	if want := []string{"gh auth status --hostname example.com"}; err != nil || !reflect.DeepEqual(machine.Calls, want) {
-		t.Errorf("CheckSignIn = %v after the commands %q, want %q", err, machine.Calls, want)
-	}
-}
-
-func TestCheckSignInNamesAMissingSignInAndHowToSignIn(t *testing.T) {
-	answers := map[string]commandtest.Answer{
-		"the program is not signed in": commandtest.Fail(1),
-		"the program is not installed": func(context.Context, command.Command) error { return os.ErrNotExist },
-	}
-	for name, answer := range answers {
-		machine := &commandtest.Fake{}
-		machine.On("gh auth status", answer)
-
-		err := github(t).CheckSignIn(t.Context(), machine, "example.com")
-
-		start := "the program of the Git host is not signed in to the host of the repo: sign in with gh auth login: "
-		if !errors.Is(err, host.ErrSignIn) || len(err.Error()) <= len(start) || err.Error()[:len(start)] != start {
-			t.Errorf("%s: CheckSignIn = %v, want an error that starts with %q", name, err, start)
-		}
-	}
-}
-
-func TestCheckSignInHandsBackAStopOfMosaicAsItIs(t *testing.T) {
-	ctx, stop := context.WithCancel(t.Context())
-	machine := &commandtest.Fake{}
-	machine.On("gh auth status", func(ctx context.Context, _ command.Command) error {
-		stop()
-		return ctx.Err()
-	})
-
-	err := github(t).CheckSignIn(ctx, machine, "example.com")
-
-	if !errors.Is(err, context.Canceled) || errors.Is(err, host.ErrSignIn) {
-		t.Errorf("CheckSignIn = %v after a stop of Mosaic, want %v and not %v", err, context.Canceled, host.ErrSignIn)
-	}
-}
-
-func TestCheckSignInRefusesAServerThatCouldBeReadAsAnOption(t *testing.T) {
-	for _, server := range []string{"", "--web", "-h"} {
-		machine := &commandtest.Fake{}
-
-		err := github(t).CheckSignIn(t.Context(), machine, server)
-
-		if !errors.Is(err, command.ErrUnsafeValue) || len(machine.Calls) != 0 {
-			t.Errorf("server %q: CheckSignIn = %v after the commands %q, want %v and no command", server, err, machine.Calls, command.ErrUnsafeValue)
-		}
-	}
-}
-
-func TestAHostThatWasNotFoundByItsNameAnswersNothing(t *testing.T) {
-	machine := &commandtest.Fake{}
-
-	err := host.Host{Name: "github"}.CheckSignIn(t.Context(), machine, "example.com")
-
-	if !errors.Is(err, host.ErrNoHost) || len(machine.Calls) != 0 {
-		t.Errorf("CheckSignIn = %v after the commands %q, want %v and no command", err, machine.Calls, host.ErrNoHost)
-	}
-}
-
 func TestGitLetsGitAskTheProgramOfTheHostForTheToken(t *testing.T) {
 	git := github(t).Git("/work/shop", "push", "--quiet", "origin", "main")
 
@@ -136,7 +68,6 @@ func TestGitLetsGitAskTheProgramOfTheHostForTheToken(t *testing.T) {
 func TestEveryErrorOfAHostHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		host.ErrNoHost: fault.ErrInvalid,
-		host.ErrSignIn: fault.ErrUnavailable,
 	}
 	for err, kind := range kinds {
 		if !errors.Is(err, kind) {

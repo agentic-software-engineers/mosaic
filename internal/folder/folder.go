@@ -10,7 +10,6 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"maps"
-	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -28,9 +27,6 @@ var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon i
 
 // ErrPush is the error for a sign-in at the Git host that may not write to the repo.
 var ErrPush = fault.Unavailable("the sign-in at the Git host may not push to the repo: its token needs the right to write the contents")
-
-// ErrHost is the error for a repo address that names no host.
-var ErrHost = fault.Invalid("the address of the repo names no host")
 
 // startTimeout is how many seconds the services of a folder get to start.
 const startTimeout = "120"
@@ -67,19 +63,6 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	// of the store is part of it: two stores can each hold a project of one name.
 	mark := sha256.Sum256([]byte(s.Path() + "\x00" + p.Name))
 	return Folder{Path: path, Project: p, Host: at, Image: image, Name: fmt.Sprintf("mosaic-%x", mark[:6]), Runner: r}, nil
-}
-
-// CheckSignIn asks the Git host whether it is signed in to the server the address of the repo names. Git gets its
-// token from there.
-func (f Folder) CheckSignIn(ctx context.Context) error {
-	address, err := url.Parse(f.Project.Repo)
-	if err != nil {
-		return fmt.Errorf("%w: %w", ErrHost, err)
-	}
-	if address.Hostname() == "" {
-		return fmt.Errorf("%w: %s", ErrHost, f.Project.Repo)
-	}
-	return f.Host.CheckSignIn(ctx, f.Runner, strings.ToLower(address.Hostname()))
 }
 
 // Clone fetches the code of the project into the folder.

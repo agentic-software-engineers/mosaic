@@ -16,7 +16,6 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
-	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
@@ -36,15 +35,13 @@ type bench struct {
 
 // The starts of the commands a test answers in its own way.
 const (
-	dockerVersion = "docker version"
-	signIn        = "gh auth status"
-	inspect       = "docker image inspect"
-	build         = "docker build"
-	clone         = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
-	head          = "git rev-parse"
-	push          = "git -c credential.helper= -c credential.helper=!gh auth git-credential push"
-	lay           = "docker run --rm --volume"
-	down          = "docker compose --project-name"
+	inspect = "docker image inspect"
+	build   = "docker build"
+	clone   = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
+	head    = "git rev-parse"
+	push    = "git -c credential.helper= -c credential.helper=!gh auth git-credential push"
+	lay     = "docker run --rm --volume"
+	down    = "docker compose --project-name"
 )
 
 // shop is the project the tests add.
@@ -95,8 +92,6 @@ func (b *bench) commands() []string {
 	compose := "docker compose --project-name " + b.name + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml"
 	remove := "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
 	return []string{
-		"docker version --format {{.Server.Version}}",
-		"gh auth status --hostname example.com",
 		"docker image inspect --format {{.Id}} " + b.image,
 		remove,
 		clone + " --quiet https://example.com/team/shop.git " + b.path,
@@ -149,7 +144,6 @@ func TestAddSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 
 	want := "Adding shop (laravel-php, kit react)\n" +
 		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-add.log") + "\n" +
-		"Check Docker and the sign-in\n" +
 		"Prepare the image of laravel-php\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
@@ -195,8 +189,8 @@ func TestAddBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add = %v", err)
 	}
-	if built := b.machine.Calls[3]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
-		t.Errorf("the fourth command was %q, want the build of the image %s", built, b.image)
+	if built := b.machine.Calls[1]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
+		t.Errorf("the second command was %q, want the build of the image %s", built, b.image)
 	}
 	if said := "Prepare the image of laravel-php\n    The image was missing and is built now.\n"; !strings.Contains(b.out.String(), said) {
 		t.Errorf("Add said\n%s\nwant in it\n%s", b.out.String(), said)
@@ -240,12 +234,12 @@ func TestAddEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		// ran is how many commands of a good adding ran before the removal at the end.
 		ran int
 	}{
-		{"the clone", clone, "Clone the repo", 5},
-		{"the look for a commit", head, "Clone the repo", 6},
-		{"the try of a push", push, "Check the right to push", 7},
-		{"the laying", lay, "Lay the files of the stack", 8},
-		{"the start of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up", "Start the services", 9},
-		{"the check of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml exec", "Check the services", 10},
+		{"the clone", clone, "Clone the repo", 3},
+		{"the look for a commit", head, "Clone the repo", 4},
+		{"the try of a push", push, "Check the right to push", 5},
+		{"the laying", lay, "Lay the files of the stack", 6},
+		{"the start of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up", "Start the services", 7},
+		{"the check of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml exec", "Check the services", 8},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -267,29 +261,19 @@ func TestAddEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 	}
 }
 
-func TestAddStartsNothingOnAMachineThatIsNotReady(t *testing.T) {
-	cases := []struct {
-		name, fails string
-		want        error
-		ran         int
-	}{
-		{"Docker does not answer", dockerVersion, image.ErrDocker, 1},
-		{"gh is not signed in", signIn, host.ErrSignIn, 2},
-		{"the image cannot be built", build, nil, 4},
+func TestAddStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
+	// A Docker that does not answer looks the same: it ends the question for the image with 1, and the build too.
+	b := newBench(t)
+	b.machine.On(inspect, commandtest.Fail(1))
+	b.machine.On(build, commandtest.Fail(1))
+
+	err := b.flow.Add(t.Context(), shop())
+
+	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of laravel-php: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
+		t.Errorf("Add = %v after %d commands, want the failed build named after 2 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
-	for _, c := range cases {
-		b := newBench(t)
-		b.machine.On(inspect, commandtest.Fail(1))
-		b.machine.On(c.fails, commandtest.Fail(1))
-
-		err := b.flow.Add(t.Context(), shop())
-
-		if err == nil || (c.want != nil && !errors.Is(err, c.want)) || len(b.machine.Calls) != c.ran {
-			t.Errorf("%s: Add = %v after %d commands, want an error after %d commands: no folder was made, so none is removed", c.name, err, len(b.machine.Calls), c.ran)
-		}
-		if b.saved() {
-			t.Errorf("%s: the project is saved", c.name)
-		}
+	if b.saved() {
+		t.Errorf("the project is saved")
 	}
 }
 
