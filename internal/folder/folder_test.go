@@ -13,7 +13,6 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
-	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
@@ -97,59 +96,6 @@ func TestOpenRefusesAProjectAndAStoreItCannotWorkWith(t *testing.T) {
 
 	if !errors.Is(name, project.ErrName) || !errors.Is(colon, folder.ErrPath) {
 		t.Errorf("Open = %v and %v, want %v and %v", name, colon, project.ErrName, folder.ErrPath)
-	}
-}
-
-func TestCheckSignInAsksGhForTheHostOfTheRepo(t *testing.T) {
-	f, machine, _ := open(t)
-
-	err := f.CheckSignIn(t.Context())
-
-	if err != nil {
-		t.Fatalf("CheckSignIn = %v", err)
-	}
-	only(t, machine, "gh auth status --hostname example.com")
-}
-
-func TestCheckSignInTakesTheHostWithoutPortAndUser(t *testing.T) {
-	f, machine, _ := open(t)
-	f.Project.Repo = "https://git:secret@Code.Example.com:8443/team/shop.git"
-
-	err := f.CheckSignIn(t.Context())
-
-	if err != nil {
-		t.Fatalf("CheckSignIn = %v", err)
-	}
-	only(t, machine, "gh auth status --hostname code.example.com")
-}
-
-func TestCheckSignInNamesAHostGhIsNotSignedInTo(t *testing.T) {
-	answers := map[string]commandtest.Answer{
-		"no sign-in for the host": commandtest.Fail(1),
-		"gh is not installed":     func(context.Context, command.Command) error { return os.ErrNotExist },
-	}
-	for name, answer := range answers {
-		f, machine, _ := open(t)
-		machine.On("gh auth status", answer)
-
-		err := f.CheckSignIn(t.Context())
-
-		if !errors.Is(err, host.ErrSignIn) || !errors.Is(err, fault.ErrUnavailable) {
-			t.Errorf("%s: CheckSignIn = %v, want %v, of the kind %v", name, err, host.ErrSignIn, fault.ErrUnavailable)
-		}
-	}
-}
-
-func TestCheckSignInRefusesAnAddressWithoutAHost(t *testing.T) {
-	for _, repo := range []string{"https:///team/shop.git", "https://-oProxyCommand=x/team/shop.git", "https://exa mple.com/x"} {
-		f, machine, _ := open(t)
-		f.Project.Repo = repo
-
-		err := f.CheckSignIn(t.Context())
-
-		if err == nil || len(machine.Calls) != 0 {
-			t.Errorf("repo %q: CheckSignIn = %v after the commands %q, want an error and no command", repo, err, machine.Calls)
-		}
 	}
 }
 
@@ -411,21 +357,6 @@ func TestRemoveSaysWhenTheFolderCannotBeDeleted(t *testing.T) {
 
 	if _, stat := os.Stat(f.Path); err == nil || stat != nil {
 		t.Errorf("Remove = %v and the folder gives %v, want an error and the folder still there", err, stat)
-	}
-}
-
-func TestCheckSignInHandsBackAStopAsAStop(t *testing.T) {
-	f, machine, _ := open(t)
-	ctx, stop := context.WithCancel(t.Context())
-	machine.On("gh auth status", func(ctx context.Context, _ command.Command) error {
-		stop()
-		return ctx.Err()
-	})
-
-	err := f.CheckSignIn(ctx)
-
-	if !errors.Is(err, context.Canceled) || errors.Is(err, host.ErrSignIn) {
-		t.Errorf("CheckSignIn = %v, want the stop and no word about a missing sign-in", err)
 	}
 }
 

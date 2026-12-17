@@ -3,10 +3,12 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
@@ -28,14 +30,27 @@ func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 	defer stop()
 	home, err := cli.Home()
 	if err != nil {
-		_, _ = fmt.Fprintf(errOut, "✗ %s\n", err)
+		report(errOut, err)
 		return 1
 	}
 	root := newRoot(&cli.App{Out: out, Store: store.Open(home), Runner: runner})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
-		_, _ = fmt.Fprintf(errOut, "✗ %s\n", err)
+		report(errOut, err)
 		return 1
 	}
 	return 0
+}
+
+// report prints an error in one line. Where a program failed, the last lines it printed follow, set in: they say
+// in the words of the program what the exit code does not.
+func report(errOut io.Writer, err error) {
+	_, _ = fmt.Fprintf(errOut, "✗ %s\n", err)
+	exit, ok := errors.AsType[command.Exit](err)
+	if !ok || exit.Said == "" {
+		return
+	}
+	for line := range strings.SplitSeq(exit.Said, "\n") {
+		_, _ = fmt.Fprintf(errOut, "    %s\n", line)
+	}
 }

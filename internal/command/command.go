@@ -57,6 +57,9 @@ type Runner interface {
 type Exit struct {
 	Command string
 	Code    int
+	// Said holds the last lines the program printed, where a Runner kept them. They are shown to the developer:
+	// Mosaic never decides by them.
+	Said string
 }
 
 func (e Exit) Error() string {

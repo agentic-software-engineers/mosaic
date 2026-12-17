@@ -11,25 +11,8 @@ import (
 	"os"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
-	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
-
-// ErrDocker is the error for a Docker that does not answer.
-var ErrDocker = fault.Unavailable("Docker does not answer: it is not installed or not running")
-
-// CheckDocker asks Docker for the version of its service. Only a Docker that runs can say it.
-func CheckDocker(ctx context.Context, r command.Runner) error {
-	version := command.Command{Name: "docker", Args: []string{"version", "--format", "{{.Server.Version}}"}}
-	if err := r.Run(ctx, version); err != nil {
-		// A stop of Mosaic is no answer of Docker.
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: %w", ErrDocker, err)
-	}
-	return nil
-}
 
 // Name is the name of the image of a stack: mosaic-<stack>:<fingerprint of the files of the stack>. Every change
 // of a file gives another name, so an image of this name is always built from the files this program holds.
@@ -57,7 +40,8 @@ func Ensure(ctx context.Context, r command.Runner, stackName string) (name strin
 	if found == nil {
 		return name, false, nil
 	}
-	// Docker ends with 1 for an image it does not have. Every other end is a failure of the question itself.
+	// Docker ends with 1 for an image it does not have, and with 1 too when it does not answer: then the build
+	// fails and says so. Every other end is a failure of the question itself.
 	if command.Code(found) != 1 {
 		return "", false, found
 	}

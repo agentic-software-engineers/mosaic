@@ -131,8 +131,8 @@ func TestAddOpensTheProjectOnTheMachineBeforeItSavesIt(t *testing.T) {
 		t.Fatalf("project add = %v after the commands %q, want the project opened on the machine", err, machine.Calls)
 	}
 	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
-	if first != "docker version --format {{.Server.Version}}" || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
-		t.Errorf("the commands went from %q to %q, want them from the question to Docker to the removal of the folder", first, last)
+	if !strings.HasPrefix(first, "docker image inspect ") || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
+		t.Errorf("the commands went from %q to %q, want them from the question for the image to the removal of the folder", first, last)
 	}
 }
 
