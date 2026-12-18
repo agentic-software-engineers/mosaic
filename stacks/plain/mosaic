@@ -1,0 +1,28 @@
+#!/bin/sh
+
+# ------------------------------------------------------------
+# Mosaic's script in the image of the stack plain
+#
+#   mosaic check   says whether the environment of the stack is ready for work
+#
+# The program mosaic calls it in the app container of a project. It ends with 0 when the
+# environment is ready, with 1 otherwise.
+# ------------------------------------------------------------
+
+set -eu
+
+die() {
+    printf '✗ %s\n' "$1" >&2
+    exit 1
+}
+
+# check passes on a project without a program too: it looks at the environment only.
+check() {
+    mountpoint -q /workspace || die "The code of the project is not mounted at /workspace."
+    printf '✓ The environment of plain is ready.\n'
+}
+
+case "${1:-}" in
+    check) check ;;
+    *) die "Usage: mosaic check" ;;
+esac

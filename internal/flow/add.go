@@ -106,7 +106,6 @@ func (f Flow) open(opened folder.Folder) []step {
 			}
 			return opened.CheckPush(ctx)
 		}},
-		{"Lay the files of the stack", opened.Lay},
 		{"Start the services", opened.Start},
 		{"Check the services", opened.Check},
 	}

@@ -29,7 +29,7 @@ func call(s *store.Store, args ...string) (string, error) {
 func shop(t *testing.T) *store.Store {
 	t.Helper()
 	s := store.Open(t.TempDir())
-	if err := project.Add(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
+	if err := project.Add(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
 		t.Fatalf("project.Add = %v", err)
 	}
 	return s

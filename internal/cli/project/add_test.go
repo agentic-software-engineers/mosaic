@@ -35,39 +35,27 @@ func callOn(machine *commandtest.Fake, s *store.Store, args ...string) (string, 
 
 // shop are the words that add the project shop.
 func shop(more ...string) []string {
-	return append([]string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, more...)
+	return append([]string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, more...)
 }
 
-func TestAddTakesAProjectWithTheDefaultsOfItsStack(t *testing.T) {
+func TestAddTakesAProject(t *testing.T) {
 	s := store.Open(t.TempDir())
 
 	out, err := call(s, shop()...)
 
 	want := project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "laravel-php",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react"},
+		Name:  "shop",
+		Repo:  "https://example.com/team/shop.git",
+		Host:  "github",
+		Stack: "plain",
+		Agent: "claude",
 	}
 	got, read := project.Read(s, "shop")
-	if err != nil || !strings.HasPrefix(out, "Adding shop (laravel-php, kit react)\n") || !strings.HasSuffix(out, "\n✓ shop is added\n") {
+	if err != nil || !strings.HasPrefix(out, "Adding shop (plain)\n") || !strings.HasSuffix(out, "\n✓ shop is added\n") {
 		t.Errorf("project add = %q, %v, want the adding said from its start to its end", out, err)
 	}
 	if read != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Read = %+v, %v, want %+v", got, read, want)
-	}
-}
-
-func TestAddKeepsAGivenOption(t *testing.T) {
-	s := store.Open(t.TempDir())
-
-	out, err := call(s, shop("--option", "kit=blank")...)
-
-	got, _ := project.Read(s, "shop")
-	if err != nil || !strings.HasPrefix(out, "Adding shop (laravel-php, kit blank)\n") || got.Options["kit"] != "blank" {
-		t.Errorf("project add = %q, %v with the kit %q, want the kit blank", out, err, got.Options["kit"])
 	}
 }
 
@@ -78,16 +66,15 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		want error
 	}{
 		{"a stack Mosaic does not have", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "rust", "--agent", "claude"}, stack.ErrNoStack},
-		{"a host Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "gitlab", "--stack", "laravel-php", "--agent", "claude"}, project.ErrHost},
-		{"an agent Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "codex"}, project.ErrAgent},
-		{"an agent as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "the best one"}, project.ErrAgent},
-		{"a host as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "my own server", "--stack", "laravel-php", "--agent", "claude"}, project.ErrHost},
-		{"an option the stack does not have", shop("--option", "kitt=react"), stack.ErrOption},
-		{"a value the option does not take", shop("--option", "kit=--force"), stack.ErrValue},
+		{"a host Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "gitlab", "--stack", "plain", "--agent", "claude"}, project.ErrHost},
+		{"an agent Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "codex"}, project.ErrAgent},
+		{"an agent as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "the best one"}, project.ErrAgent},
+		{"a host as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "my own server", "--stack", "plain", "--agent", "claude"}, project.ErrHost},
+		{"an option the stack does not have", shop("--option", "kit=react"), stack.ErrOption},
 		{"an option without a value", shop("--option", "kit"), ErrOption},
 		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
-		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, project.ErrName},
-		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, project.ErrRepo},
+		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrName},
+		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrRepo},
 	}
 	for _, c := range cases {
 		s := store.Open(t.TempDir())
@@ -106,11 +93,11 @@ func TestAddNeedsItsNameItsRepoItsHostItsStackAndItsAgent(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, "accepts 1 arg(s), received 0"},
+		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, "accepts 1 arg(s), received 0"},
 		{"two names", shop("blog"), "accepts 1 arg(s), received 2"},
-		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "laravel-php", "--agent", "claude"}, `required flag(s) "repo" not set`},
-		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "laravel-php", "--agent", "claude"}, `required flag(s) "host" not set`},
-		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "laravel-php"}, `required flag(s) "agent" not set`},
+		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "plain", "--agent", "claude"}, `required flag(s) "repo" not set`},
+		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "plain", "--agent", "claude"}, `required flag(s) "host" not set`},
+		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain"}, `required flag(s) "agent" not set`},
 		{"nothing but the name", []string{"add", "shop"}, `required flag(s) "agent", "host", "repo", "stack" not set`},
 		{"a switch the command does not have", shop("--kit", "blank"), "unknown flag: --kit"},
 	}
@@ -162,11 +149,11 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 		t.Fatalf("project add = %v", err)
 	}
 
-	_, err := call(s, shop("--option", "kit=blank")...)
+	_, err := call(s, "add", "shop", "--repo", "https://example.com/team/blog.git", "--host", "github", "--stack", "plain", "--agent", "claude")
 
 	got, _ := project.Read(s, "shop")
-	if !errors.Is(err, project.ErrExists) || got.Options["kit"] != "react" {
-		t.Errorf("project add = %v with the kit %q, want %v and the kit react as before", err, got.Options["kit"], project.ErrExists)
+	if want := "https://example.com/team/shop.git"; !errors.Is(err, project.ErrExists) || got.Repo != want {
+		t.Errorf("project add = %v with the repo %q, want %v and the repo %q as before", err, got.Repo, project.ErrExists, want)
 	}
 }
 

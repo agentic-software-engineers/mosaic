@@ -26,11 +26,11 @@ func TestListTakesNoFurtherWord(t *testing.T) {
 	group := New(&cli.App{Out: &out})
 	group.SetOut(&out)
 	group.SetErr(&out)
-	group.SetArgs([]string{"list", "laravel-php"})
+	group.SetArgs([]string{"list", "plain"})
 
 	err := group.Execute()
 
-	if want := `unknown command "laravel-php" for "stack list"`; err == nil || err.Error() != want {
-		t.Errorf("stack list laravel-php = %v, want %q", err, want)
+	if want := `unknown command "plain" for "stack list"`; err == nil || err.Error() != want {
+		t.Errorf("stack list plain = %v, want %q", err, want)
 	}
 }

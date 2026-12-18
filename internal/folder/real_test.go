@@ -15,7 +15,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-// The tests of this file run the real git and the real Docker: they build the image of the stack laravel-php
+// The tests of this file run the real git and the real Docker: they build the image of the stack plain
 // from the files in the program and start its services. They run only where MOSAIC_TEST_DOCKER is set.
 
 // realMachine is the real machine with a log of everything it ran. A test that fails prints the log.
@@ -60,11 +60,11 @@ func repo(t *testing.T, r command.Runner, file string) string {
 // test removes the folder at its end, whatever happened.
 func opened(t *testing.T, r command.Runner, address string) folder.Folder {
 	t.Helper()
-	built, _, err := image.Ensure(t.Context(), r, "laravel-php")
+	built, _, err := image.Ensure(t.Context(), r, "plain")
 	if err != nil {
 		t.Fatalf("image.Ensure = %v", err)
 	}
-	p := project.Project{Name: "shop", Repo: address, Host: "github", Stack: "laravel-php", Agent: "claude", Options: map[string]string{"kit": "react"}}
+	p := project.Project{Name: "shop", Repo: address, Host: "github", Stack: "plain", Agent: "claude", Options: map[string]string{"kit": "react"}}
 	f, err := folder.Open(store.Open(t.TempDir()), p, built, r)
 	if err != nil {
 		t.Fatalf("Open = %v", err)
@@ -107,27 +107,20 @@ func TestWithDockerAFolderGoesFromTheCloneToRunningServicesAndAway(t *testing.T)
 	if out, err := command.Output(t.Context(), command.System{}, branches); err != nil || out != "" {
 		t.Errorf("the repo has the branch %q, %v, want no branch made by the try", out, err)
 	}
-	if err := f.Lay(t.Context()); err != nil {
-		t.Fatalf("Lay = %v", err)
-	}
-	values, err := os.ReadFile(filepath.Join(f.Path, ".mosaic", ".env"))
-	want := "MOSAIC_PROJECT=shop\nMOSAIC_IMAGE=" + f.Image + "\nMOSAIC_OPTION_KIT=react\n"
-	if err != nil || string(values) != want {
-		t.Errorf(".mosaic/.env reads %q, %v, want %q", values, err, want)
-	}
-	if info, err := os.Stat(filepath.Join(f.Path, ".mosaic", "compose.yaml")); err != nil || info.Size() == 0 {
-		t.Errorf(".mosaic/compose.yaml gives %v, want the file of the stack", err)
-	}
-	// Git sees nothing of what was laid.
-	status := command.Command{Dir: f.Path, Name: "git", Args: []string{"status", "--porcelain"}}
-	if out, err := command.Output(t.Context(), command.System{}, status); err != nil || out != "" {
-		t.Errorf("git status = %q, %v, want a clean folder", out, err)
-	}
 	if err := f.Start(t.Context()); err != nil {
 		t.Fatalf("Start = %v", err)
 	}
 	if err := f.Check(t.Context()); err != nil {
 		t.Errorf("Check = %v", err)
+	}
+	// The repo holds what Git cloned and nothing else: no file of Mosaic lies in it.
+	entries, err := os.ReadDir(f.Repo())
+	if err != nil || len(entries) != 2 || entries[0].Name() != ".git" || entries[1].Name() != "README.md" {
+		t.Errorf("the repo holds %v, %v, want .git and README.md only", entries, err)
+	}
+	status := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"status", "--porcelain", "--ignored"}}
+	if out, err := command.Output(t.Context(), command.System{}, status); err != nil || out != "" {
+		t.Errorf("git status = %q, %v, want a clean repo", out, err)
 	}
 	if count := containers(t, f); count != 1 {
 		t.Errorf("the folder has %d containers, want the one of the app", count)
@@ -153,9 +146,6 @@ func TestWithDockerAnEmptyRepoIsSeenAsEmptyAndOpensTheSame(t *testing.T) {
 	if err != nil || has {
 		t.Fatalf("HasCommits = %v, %v, want no commit in an empty repo", has, err)
 	}
-	if err := f.Lay(t.Context()); err != nil {
-		t.Fatalf("Lay = %v", err)
-	}
 	if err := f.Start(t.Context()); err != nil {
 		t.Fatalf("Start = %v", err)
 	}
@@ -167,10 +157,8 @@ func TestWithDockerAnEmptyRepoIsSeenAsEmptyAndOpensTheSame(t *testing.T) {
 func TestWithDockerRemoveFindsContainersWhoseFolderIsGone(t *testing.T) {
 	r := realMachine(t)
 	f := opened(t, r, repo(t, r, "README.md"))
-	for name, step := range map[string]func(context.Context) error{"Clone": f.Clone, "Lay": f.Lay} {
-		if err := step(t.Context()); err != nil {
-			t.Fatalf("%s = %v", name, err)
-		}
+	if err := f.Clone(t.Context()); err != nil {
+		t.Fatalf("Clone = %v", err)
 	}
 	if err := f.Start(t.Context()); err != nil {
 		t.Fatalf("Start = %v", err)
@@ -189,26 +177,14 @@ func TestWithDockerRemoveFindsContainersWhoseFolderIsGone(t *testing.T) {
 	}
 }
 
-func TestWithDockerTheCheckFailsInAFolderNothingWasLaidInto(t *testing.T) {
+func TestWithDockerTheCheckFailsWhereNoProjectFolderIsMounted(t *testing.T) {
 	r := realMachine(t)
 	f := opened(t, r, repo(t, r, "README.md"))
-	if err := f.Clone(t.Context()); err != nil {
-		t.Fatalf("Clone = %v", err)
-	}
-	if err := f.Lay(t.Context()); err != nil {
-		t.Fatalf("Lay = %v", err)
-	}
-	if err := f.Start(t.Context()); err != nil {
-		t.Fatalf("Start = %v", err)
-	}
-	// The app container sees the folder: without the laid file the check of the stack must fail.
-	if err := os.Remove(filepath.Join(f.Path, ".mosaic", "compose.yaml")); err != nil {
-		t.Fatal(err)
-	}
 
-	err := f.Check(t.Context())
+	// A container of the image alone, as no folder of a project starts it.
+	err := r.Run(t.Context(), command.Command{Name: "docker", Args: []string{"run", "--rm", f.Image, "mosaic", "check"}})
 
 	if command.Code(err) != 1 {
-		t.Errorf("Check = %v, want the exit code 1 of the check of the stack", err)
+		t.Errorf("mosaic check = %v, want the exit code 1 of the check of the stack", err)
 	}
 }

@@ -27,7 +27,7 @@ func newAdd(app *cli.App) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "add <name>",
 		Short:   "Take a project into Mosaic: open it once on this machine and save it",
-		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --host github --stack laravel-php --agent claude --option kit=blank",
+		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --host github --stack plain --agent claude",
 		Args:    cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return add(cmd.Context(), app, project.Project{Name: args[0], Repo: repo, Host: hostName, Stack: stackName, Agent: agentName}, given)

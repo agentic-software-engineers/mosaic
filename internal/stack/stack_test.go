@@ -33,24 +33,18 @@ func numbered(count int) []string {
 	return names
 }
 
-func TestLaravelPHPIsReadWithItsPortsAndOptions(t *testing.T) {
-	got, err := stack.Read("laravel-php")
+func TestPlainIsReadWithoutOptions(t *testing.T) {
+	got, err := stack.Read("plain")
 
-	want := stack.Stack{
-		Name: "laravel-php",
-		Options: map[string]stack.Option{
-			"kit": {Default: "react", Values: []string{"react", "blank"}},
-		},
-	}
-	if err != nil || !reflect.DeepEqual(got, want) {
+	if want := (stack.Stack{Name: "plain"}); err != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Read = %+v, %v, want %+v", got, err, want)
 	}
 }
 
 func TestEveryStackMosaicBringsAlongCanBeRead(t *testing.T) {
 	names := stack.Names()
-	if !slices.Contains(names, "laravel-php") || !slices.IsSorted(names) {
-		t.Errorf("Names = %v, want the stacks in the order of their names, laravel-php among them", names)
+	if !slices.Contains(names, "plain") || !slices.IsSorted(names) {
+		t.Errorf("Names = %v, want the stacks in the order of their names, plain among them", names)
 	}
 	for _, name := range names {
 		if read, err := stack.Read(name); err != nil || read.Name != name {
@@ -87,7 +81,7 @@ func TestReadNamesAStackThatIsMissing(t *testing.T) {
 }
 
 func TestReadRefusesANameThatCannotNameAFolder(t *testing.T) {
-	for _, name := range []string{"", "Laravel-PHP", "../laravel-php", "laravel-php/stack.json", "-php"} {
+	for _, name := range []string{"", "Plain", "../plain", "plain/stack.json", "-plain"} {
 		if _, err := stack.Read(name); !errors.Is(err, stack.ErrName) {
 			t.Errorf("name %q: Read = %v, want %v", name, err, stack.ErrName)
 		}
@@ -228,13 +222,13 @@ func TestFilesHoldWhatTheImageOfAStackIsBuiltFrom(t *testing.T) {
 }
 
 func TestFilesOfOneStackHoldNoOtherStack(t *testing.T) {
-	files, err := stack.Files("laravel-php")
+	files, err := stack.Files("plain")
 	if err != nil {
 		t.Fatalf("Files = %v", err)
 	}
 
-	_, inside := fs.Stat(files, "lay/compose.yaml")
-	_, outside := fs.Stat(files, "laravel-php/stack.json")
+	_, inside := fs.Stat(files, "compose.yaml")
+	_, outside := fs.Stat(files, "plain/stack.json")
 	_, above := fs.Stat(files, "../stacks.go")
 
 	if inside != nil || outside == nil || above == nil {
@@ -244,9 +238,9 @@ func TestFilesOfOneStackHoldNoOtherStack(t *testing.T) {
 
 func TestFilesNeedAStackMosaicBringsAlong(t *testing.T) {
 	_, missing := stack.Files("rust")
-	_, wrong := stack.Files("../laravel-php")
+	_, wrong := stack.Files("../plain")
 
 	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, stack.ErrName) {
-		t.Errorf("Files = %v for rust and %v for ../laravel-php, want %v and %v", missing, wrong, stack.ErrNoStack, stack.ErrName)
+		t.Errorf("Files = %v for rust and %v for ../plain, want %v and %v", missing, wrong, stack.ErrNoStack, stack.ErrName)
 	}
 }

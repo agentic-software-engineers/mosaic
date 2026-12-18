@@ -3,6 +3,7 @@ package folder_test
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,11 +15,12 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // stackImage is the image the folders of the tests run with.
-const stackImage = "mosaic-laravel-php:0123456789ab"
+const stackImage = "mosaic-plain:0123456789ab"
 
 // shop is the project the folders of the tests belong to.
 func shop() project.Project {
@@ -26,7 +28,7 @@ func shop() project.Project {
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
-		Stack:   "laravel-php",
+		Stack:   "plain",
 		Agent:   "claude",
 		Options: map[string]string{"kit": "react", "database": "postgres"},
 	}
@@ -58,6 +60,10 @@ func TestOpenPutsTheFolderIntoTheStoreAndNamesItsContainers(t *testing.T) {
 
 	if want := filepath.Join(root, "work", "shop"); f.Path != want {
 		t.Errorf("Path = %q, want %q", f.Path, want)
+	}
+	// The code of the project gets a folder of its own, so that nothing of Mosaic lies in it.
+	if want := filepath.Join(root, "work", "shop", "repo"); f.Repo() != want {
+		t.Errorf("Repo = %q, want %q", f.Repo(), want)
 	}
 	if !regexp.MustCompile(`^mosaic-[0-9a-f]{12}$`).MatchString(f.Name) {
 		t.Errorf("Name = %q, want mosaic- with twelve characters of 0-9 and a-f", f.Name)
@@ -109,8 +115,8 @@ func TestCloneFetchesTheRepoWithTheTokenOfGh(t *testing.T) {
 		t.Fatalf("Clone = %v", err)
 	}
 	clone := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential clone --quiet "+
-		"https://example.com/team/shop.git "+f.Path)
-	if want := filepath.Join(root, "work"); clone.Dir != want {
+		"https://example.com/team/shop.git "+f.Repo())
+	if want := filepath.Join(root, "work", "shop"); clone.Dir != want {
 		t.Errorf("git ran in %q, want %q", clone.Dir, want)
 	}
 	if info, err := os.Stat(clone.Dir); err != nil || !info.IsDir() {
@@ -165,43 +171,50 @@ func TestHasCommitsReadsTheExitCodeOfGit(t *testing.T) {
 		if got != c.want || (err != nil) != c.failed {
 			t.Errorf("%s: HasCommits = %v, %v, want %v and an error: %v", c.name, got, err, c.want, c.failed)
 		}
-		if asked := only(t, machine, "git rev-parse --verify --quiet HEAD"); asked.Dir != f.Path {
-			t.Errorf("%s: git ran in %q, want the folder %q", c.name, asked.Dir, f.Path)
+		if asked := only(t, machine, "git rev-parse --verify --quiet HEAD"); asked.Dir != f.Repo() {
+			t.Errorf("%s: git ran in %q, want the repo %q", c.name, asked.Dir, f.Repo())
 		}
 	}
 }
 
-func TestLayRunsTheScriptOfTheStackWithTheValuesOfTheProject(t *testing.T) {
-	f, machine, _ := open(t)
-
-	err := f.Lay(t.Context())
-
-	if err != nil {
-		t.Fatalf("Lay = %v", err)
-	}
-	// The options come in the order of their names, each as MOSAIC_OPTION_ with its name in capitals.
-	only(t, machine, "docker run --rm --volume "+f.Path+":/workspace"+
-		" --env MOSAIC_PROJECT=shop --env MOSAIC_IMAGE="+stackImage+
-		" --env MOSAIC_OPTION_DATABASE=postgres --env MOSAIC_OPTION_KIT=react "+
-		stackImage+" mosaic lay")
-}
-
-func TestLayOfAProjectWithoutOptionsNamesNone(t *testing.T) {
-	f, machine, _ := open(t)
-	f.Project.Options = nil
-
-	err := f.Lay(t.Context())
-
-	if err != nil {
-		t.Fatalf("Lay = %v", err)
-	}
-	only(t, machine, "docker run --rm --volume "+f.Path+":/workspace --env MOSAIC_PROJECT=shop --env MOSAIC_IMAGE="+stackImage+" "+stackImage+" mosaic lay")
-}
-
-// compose is how every command of Docker Compose for a folder starts: its own name for the containers, and only
-// the services of the stack.
+// compose is how every command of Docker Compose for a folder starts: its own name for the containers, the repo
+// as the folder of the project, and the values and services Mosaic wrote beside it.
 func compose(f folder.Folder) string {
-	return "docker compose --project-name " + f.Name + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml"
+	return "docker compose --project-name " + f.Name + " --project-directory repo --env-file stack/.env --file stack/compose.yaml"
+}
+
+// written reads a file Mosaic wrote for the stack beside the repo.
+func written(t *testing.T, f folder.Folder, name string) string {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(f.Path, "stack", name))
+	if err != nil {
+		t.Fatalf("the file %s of the stack gives %v", name, err)
+	}
+	return string(data)
+}
+
+func TestStartWritesTheServicesAndTheImageBesideTheRepo(t *testing.T) {
+	f, _, _ := open(t)
+
+	err := f.Start(t.Context())
+
+	if err != nil {
+		t.Fatalf("Start = %v", err)
+	}
+	files, _ := stack.Files("plain")
+	services, _ := fs.ReadFile(files, "compose.yaml")
+	if got := written(t, f, "compose.yaml"); len(services) == 0 || got != string(services) {
+		t.Errorf("stack/compose.yaml reads %q, want the services of the stack plain", got)
+	}
+	// The image is the one value the services need from Mosaic.
+	want := "MOSAIC_IMAGE=" + stackImage + "\n"
+	if got := written(t, f, ".env"); got != want {
+		t.Errorf("stack/.env reads %q, want %q", got, want)
+	}
+	// Nothing of it lies in the code of the project.
+	if _, err := os.Stat(f.Repo()); !os.IsNotExist(err) {
+		t.Errorf("the repo gives %v, want nothing written into it", err)
+	}
 }
 
 func TestStartStartsTheServicesOfTheStackAndWaitsForThem(t *testing.T) {
@@ -214,6 +227,17 @@ func TestStartStartsTheServicesOfTheStackAndWaitsForThem(t *testing.T) {
 	}
 	if up := only(t, machine, compose(f)+" up --detach --wait --wait-timeout 120"); up.Dir != f.Path {
 		t.Errorf("docker ran in %q, want the folder %q", up.Dir, f.Path)
+	}
+}
+
+func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
+	f, machine, _ := open(t)
+	f.Project.Stack = "rust"
+
+	err := f.Start(t.Context())
+
+	if !errors.Is(err, stack.ErrNoStack) || len(machine.Calls) != 0 {
+		t.Errorf("Start = %v after the commands %q, want %v and no command", err, machine.Calls, stack.ErrNoStack)
 	}
 }
 
@@ -230,9 +254,8 @@ func TestCheckRunsTheCheckOfTheStackInTheAppContainer(t *testing.T) {
 	}
 }
 
-func TestLayStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
+func TestStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
 	steps := map[string]func(folder.Folder) error{
-		"Lay":   func(f folder.Folder) error { return f.Lay(t.Context()) },
 		"Start": func(f folder.Folder) error { return f.Start(t.Context()) },
 		"Check": func(f folder.Folder) error { return f.Check(t.Context()) },
 	}
@@ -248,7 +271,7 @@ func TestLayStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
 
 func TestRemoveTakesTheContainersAndTheFolderAway(t *testing.T) {
 	f, machine, root := open(t)
-	if err := os.MkdirAll(filepath.Join(f.Path, ".mosaic"), 0o750); err != nil {
+	if err := os.MkdirAll(f.Repo(), 0o750); err != nil {
 		t.Fatal(err)
 	}
 
@@ -302,7 +325,7 @@ const (
 // wrote with another user. The test puts the rights back at its end.
 func locked(t *testing.T, f folder.Folder) string {
 	t.Helper()
-	inner := filepath.Join(f.Path, "vendor")
+	inner := filepath.Join(f.Repo(), "vendor")
 	if err := os.MkdirAll(inner, 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -371,8 +394,8 @@ func TestCheckPushAsksGitForAPushThatTransfersNothing(t *testing.T) {
 	}
 	push := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential push --dry-run --quiet "+
 		"origin HEAD:refs/heads/mosaic-probe")
-	if push.Dir != f.Path || !reflect.DeepEqual(push.Set, []string{"GIT_TERMINAL_PROMPT=0"}) {
-		t.Errorf("git ran in %q with the variables %q, want the folder %q and no question in the terminal", push.Dir, push.Set, f.Path)
+	if push.Dir != f.Repo() || !reflect.DeepEqual(push.Set, []string{"GIT_TERMINAL_PROMPT=0"}) {
+		t.Errorf("git ran in %q with the variables %q, want the repo %q and no question in the terminal", push.Dir, push.Set, f.Repo())
 	}
 }
 

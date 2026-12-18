@@ -1,5 +1,9 @@
-// Package folder is the project folder of one piece of work: the code from Git, the files of the stack from its
-// image, the services in containers. And it takes all of it away again.
+// Package folder is the project folder of one piece of work: the code from Git, the files of the stack beside
+// it, the services in containers. And it takes all of it away again.
+//
+//	work/<name>/repo/                 the code of the project, the only folder a container sees
+//	work/<name>/stack/compose.yaml    the services of the stack
+//	work/<name>/stack/.env            the image they start from
 //
 // Every step is one command of git, docker or the program of the Git host, the same a developer would type by
 // hand. A step says whether it succeeded by the exit code of its command, never by what the command printed.
@@ -9,16 +13,16 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"maps"
+	"io/fs"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
@@ -30,6 +34,14 @@ var ErrPush = fault.Unavailable("the sign-in at the Git host may not push to the
 
 // startTimeout is how many seconds the services of a folder get to start.
 const startTimeout = "120"
+
+// The folders in a project folder, and the files Mosaic writes for the stack.
+const (
+	repoDir     = "repo"
+	stackDir    = "stack"
+	composeFile = "compose.yaml"
+	valuesFile  = ".env"
+)
 
 // Folder is the project folder of one piece of work.
 type Folder struct {
@@ -65,14 +77,18 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	return Folder{Path: path, Project: p, Host: at, Image: image, Name: fmt.Sprintf("mosaic-%x", mark[:6]), Runner: r}, nil
 }
 
+// Repo is where the code of the project lies. Mosaic writes none of its own files into it.
+func (f Folder) Repo() string {
+	return filepath.Join(f.Path, repoDir)
+}
+
 // Clone fetches the code of the project into the folder.
 func (f Folder) Clone(ctx context.Context) error {
-	parent := filepath.Dir(f.Path)
-	clone, err := f.Host.Git(parent, "clone", "--quiet").WithValues(f.Project.Repo, f.Path)
+	clone, err := f.Host.Git(f.Path, "clone", "--quiet").WithValues(f.Project.Repo, f.Repo())
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(parent, 0o750); err != nil {
+	if err := os.MkdirAll(f.Path, 0o750); err != nil {
 		return err
 	}
 	return f.Runner.Run(ctx, clone)
@@ -81,7 +97,7 @@ func (f Folder) Clone(ctx context.Context) error {
 // CheckPush asks the host of the repo whether its sign-in may push to it. Git goes through a push that
 // transfers nothing: the host answers the question, and the repo stays as it is. It needs a commit in the folder.
 func (f Folder) CheckPush(ctx context.Context) error {
-	probe := f.Host.Git(f.Path, "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
+	probe := f.Host.Git(f.Repo(), "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
 	if err := f.Runner.Run(ctx, probe); err != nil {
 		// A stop of Mosaic is no answer of the host.
 		if ctx.Err() != nil {
@@ -94,7 +110,7 @@ func (f Folder) CheckPush(ctx context.Context) error {
 
 // HasCommits reports whether the repo in the folder has a commit. A repo without one is empty.
 func (f Folder) HasCommits(ctx context.Context) (bool, error) {
-	head := command.Command{Dir: f.Path, Name: "git", Args: []string{"rev-parse", "--verify", "--quiet", "HEAD"}}
+	head := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "--quiet", "HEAD"}}
 	err := f.Runner.Run(ctx, head)
 	switch command.Code(err) {
 	case 0:
@@ -107,25 +123,33 @@ func (f Folder) HasCommits(ctx context.Context) (bool, error) {
 	}
 }
 
-// Lay lets the image of the stack put its files into the folder, with the values of the project: its name, the
-// image, and every option as MOSAIC_OPTION_<NAME>.
-func (f Folder) Lay(ctx context.Context) error {
-	args := []string{"run", "--rm", "--volume", f.Path + ":/workspace"}
-	values := []string{"MOSAIC_PROJECT=" + f.Project.Name, "MOSAIC_IMAGE=" + f.Image}
-	for _, name := range slices.Sorted(maps.Keys(f.Project.Options)) {
-		values = append(values, "MOSAIC_OPTION_"+strings.ToUpper(name)+"="+f.Project.Options[name])
+// Start writes the files of the stack beside the code, starts the services of the stack and waits until they
+// run. Services the repo brings itself are not among them.
+func (f Folder) Start(ctx context.Context) error {
+	if err := f.writeStack(); err != nil {
+		return err
 	}
-	for _, value := range values {
-		args = append(args, "--env", value)
-	}
-	args = append(args, f.Image, "mosaic", "lay")
-	return f.Runner.Run(ctx, command.Command{Dir: f.Path, Name: "docker", Args: args})
+	return f.Runner.Run(ctx, f.compose("up", "--detach", "--wait", "--wait-timeout", startTimeout))
 }
 
-// Start starts the services of the stack and waits until they run. Services the repo brings itself are not
-// among them.
-func (f Folder) Start(ctx context.Context) error {
-	return f.Runner.Run(ctx, f.compose("up", "--detach", "--wait", "--wait-timeout", startTimeout))
+// writeStack writes the services of the stack and the one value they need from Mosaic: the image, as MOSAIC_IMAGE.
+func (f Folder) writeStack() error {
+	files, err := stack.Files(f.Project.Stack)
+	if err != nil {
+		return err
+	}
+	services, err := fs.ReadFile(files, composeFile)
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(f.Path, stackDir)
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, composeFile), services, 0o600); err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(dir, valuesFile), []byte("MOSAIC_IMAGE="+f.Image+"\n"), 0o600)
 }
 
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
@@ -164,12 +188,13 @@ func (f Folder) Remove(ctx context.Context) error {
 	return os.RemoveAll(f.Path)
 }
 
-// compose is a command of Docker Compose for the folder: under the folder's own name, with the values mosaic lay
-// wrote, and with the services of the stack only.
+// compose is a command of Docker Compose for the folder: under the folder's own name, with the repo as the folder
+// of the project, with the image Mosaic wrote down, and with the services of the stack only. The image comes from
+// a file of its own, so that Docker Compose does not read a .env of the repo.
 func (f Folder) compose(args ...string) command.Command {
 	base := []string{
-		"compose", "--project-name", f.Name, "--project-directory", ".",
-		"--env-file", ".mosaic/.env", "--file", ".mosaic/compose.yaml",
+		"compose", "--project-name", f.Name, "--project-directory", repoDir,
+		"--env-file", stackDir + "/" + valuesFile, "--file", stackDir + "/" + composeFile,
 	}
 	return command.Command{Dir: f.Path, Name: "docker", Args: append(base, args...)}
 }
