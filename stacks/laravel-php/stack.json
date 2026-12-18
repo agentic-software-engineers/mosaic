@@ -1,8 +1,0 @@
-{
-    "options": {
-        "kit": {
-            "default": "react",
-            "values": ["react", "blank"]
-        }
-    }
-}

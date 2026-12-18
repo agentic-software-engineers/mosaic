@@ -40,7 +40,6 @@ const (
 	clone   = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
 	head    = "git rev-parse"
 	push    = "git -c credential.helper= -c credential.helper=!gh auth git-credential push"
-	lay     = "docker run --rm --volume"
 	down    = "docker compose --project-name"
 )
 
@@ -50,7 +49,7 @@ func shop() project.Project {
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
-		Stack:   "laravel-php",
+		Stack:   "plain",
 		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -64,7 +63,7 @@ func newBench(t *testing.T) *bench {
 	s := store.Open(root)
 	machine := &commandtest.Fake{}
 	out := &bytes.Buffer{}
-	name, err := image.Name("laravel-php")
+	name, err := image.Name("plain")
 	if err != nil {
 		t.Fatalf("image.Name = %v", err)
 	}
@@ -88,18 +87,21 @@ func newBench(t *testing.T) *bench {
 	}
 }
 
+// compose is how every command of Docker Compose for the folder of the project starts.
+func (b *bench) compose() string {
+	return "docker compose --project-name " + b.name + " --project-directory repo --env-file stack/.env --file stack/compose.yaml"
+}
+
 // commands are the commands of an adding that goes well, with the image there and a repo that has a commit.
 func (b *bench) commands() []string {
-	compose := "docker compose --project-name " + b.name + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml"
+	compose := b.compose()
 	remove := "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
 	return []string{
 		"docker image inspect --format {{.Id}} " + b.image,
 		remove,
-		clone + " --quiet https://example.com/team/shop.git " + b.path,
+		clone + " --quiet https://example.com/team/shop.git " + filepath.Join(b.path, "repo"),
 		"git rev-parse --verify --quiet HEAD",
 		push + " --dry-run --quiet origin HEAD:refs/heads/mosaic-probe",
-		"docker run --rm --volume " + b.path + ":/workspace --env MOSAIC_PROJECT=shop --env MOSAIC_IMAGE=" + b.image +
-			" --env MOSAIC_OPTION_KIT=react " + b.image + " mosaic lay",
 		compose + " up --detach --wait --wait-timeout 120",
 		compose + " exec --no-TTY app mosaic check",
 		remove,
@@ -143,13 +145,12 @@ func TestAddSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 
 	err := b.flow.Add(t.Context(), shop())
 
-	want := "Adding shop (laravel-php, kit react)\n" +
+	want := "Adding shop (plain, kit react)\n" +
 		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-add.log") + "\n" +
-		"Prepare the image of laravel-php\n" +
+		"Prepare the image of plain\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
 		"Check the right to push\n" +
-		"Lay the files of the stack\n" +
 		"Start the services\n" +
 		"Check the services\n" +
 		"Remove the project folder\n" +
@@ -161,7 +162,7 @@ func TestAddSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 
 func TestAddWritesEveryCommandIntoTheLogOfThisAdding(t *testing.T) {
 	b := newBench(t)
-	b.machine.On(lay, commandtest.Print("Laid into .mosaic/ (project shop).\n"))
+	b.machine.On(b.compose()+" exec", commandtest.Print("✓ The environment of plain is ready.\n"))
 
 	if err := b.flow.Add(t.Context(), shop()); err != nil {
 		t.Fatalf("Add = %v", err)
@@ -176,8 +177,8 @@ func TestAddWritesEveryCommandIntoTheLogOfThisAdding(t *testing.T) {
 			t.Errorf("the log lacks the command %q", call)
 		}
 	}
-	if !strings.Contains(string(log), "mosaic lay\nLaid into .mosaic/ (project shop).\n") {
-		t.Errorf("the log lacks what mosaic lay printed, it reads\n%s", log)
+	if !strings.Contains(string(log), "mosaic check\n✓ The environment of plain is ready.\n") {
+		t.Errorf("the log lacks what mosaic check printed, it reads\n%s", log)
 	}
 }
 
@@ -193,7 +194,7 @@ func TestAddBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	if built := b.machine.Calls[1]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
 		t.Errorf("the second command was %q, want the build of the image %s", built, b.image)
 	}
-	if said := "Prepare the image of laravel-php\n    The image was missing and is built now.\n"; !strings.Contains(b.out.String(), said) {
+	if said := "Prepare the image of plain\n    The image was missing and is built now.\n"; !strings.Contains(b.out.String(), said) {
 		t.Errorf("Add said\n%s\nwant in it\n%s", b.out.String(), said)
 	}
 }
@@ -238,13 +239,12 @@ func TestAddEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		{"the clone", clone, "Clone the repo", 3},
 		{"the look for a commit", head, "Clone the repo", 4},
 		{"the try of a push", push, "Check the right to push", 5},
-		{"the laying", lay, "Lay the files of the stack", 6},
-		{"the start of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml up", "Start the services", 7},
-		{"the check of the services", "docker compose --project-name " + "NAME" + " --project-directory . --env-file .mosaic/.env --file .mosaic/compose.yaml exec", "Check the services", 8},
+		{"the start of the services", "COMPOSE up", "Start the services", 6},
+		{"the check of the services", "COMPOSE exec", "Check the services", 7},
 	}
 	for _, c := range cases {
 		b := newBench(t)
-		b.machine.On(strings.Replace(c.fails, "NAME", b.name, 1), commandtest.Fail(42))
+		b.machine.On(strings.Replace(c.fails, "COMPOSE", b.compose(), 1), commandtest.Fail(42))
 
 		err := b.flow.Add(t.Context(), shop())
 
@@ -270,7 +270,7 @@ func TestAddStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 
 	err := b.flow.Add(t.Context(), shop())
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of laravel-php: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
+	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
 		t.Errorf("Add = %v after %d commands, want the failed build named after 2 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
 	if b.saved() {

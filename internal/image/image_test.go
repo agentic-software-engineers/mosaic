@@ -22,11 +22,11 @@ const (
 )
 
 func TestNameIsTheStackWithTheFingerprintOfItsFiles(t *testing.T) {
-	first, err1 := image.Name("laravel-php")
-	second, err2 := image.Name("laravel-php")
+	first, err1 := image.Name("plain")
+	second, err2 := image.Name("plain")
 
-	if err1 != nil || err2 != nil || first != second || !regexp.MustCompile(`^mosaic-laravel-php:[0-9a-f]{12}$`).MatchString(first) {
-		t.Errorf("Name = %q, %v and %q, %v, want mosaic-laravel-php with the same fingerprint twice", first, err1, second, err2)
+	if err1 != nil || err2 != nil || first != second || !regexp.MustCompile(`^mosaic-plain:[0-9a-f]{12}$`).MatchString(first) {
+		t.Errorf("Name = %q, %v and %q, %v, want mosaic-plain with the same fingerprint twice", first, err1, second, err2)
 	}
 }
 
@@ -41,9 +41,9 @@ func TestNameNeedsAStackMosaicBringsAlong(t *testing.T) {
 
 func TestEnsureBuildsNothingWhenTheImageIsThere(t *testing.T) {
 	docker := &commandtest.Fake{}
-	want, _ := image.Name("laravel-php")
+	want, _ := image.Name("plain")
 
-	name, built, err := image.Ensure(t.Context(), docker, "laravel-php")
+	name, built, err := image.Ensure(t.Context(), docker, "plain")
 
 	if err != nil || built || name != want {
 		t.Errorf("Ensure = %q, built %v, %v, want %q found and nothing built", name, built, err, want)
@@ -56,12 +56,12 @@ func TestEnsureBuildsNothingWhenTheImageIsThere(t *testing.T) {
 func TestEnsureBuildsAMissingImageFromTheFilesInTheProgram(t *testing.T) {
 	docker := &commandtest.Fake{}
 	docker.On(inspect, commandtest.Fail(1))
-	want, _ := image.Name("laravel-php")
+	want, _ := image.Name("plain")
 	folder, found := "", []string{}
 	docker.On(build, func(_ context.Context, c command.Command) error {
 		folder = c.Args[len(c.Args)-1]
 		// What Docker finds in the folder while it builds.
-		for _, file := range []string{"Dockerfile", "mosaic", "stack.json", "lay/compose.yaml"} {
+		for _, file := range []string{"Dockerfile", "mosaic", "stack.json", "compose.yaml"} {
 			if info, err := os.Stat(filepath.Join(folder, file)); err == nil && info.Mode().IsRegular() {
 				found = append(found, file)
 			}
@@ -69,7 +69,7 @@ func TestEnsureBuildsAMissingImageFromTheFilesInTheProgram(t *testing.T) {
 		return nil
 	})
 
-	name, built, err := image.Ensure(t.Context(), docker, "laravel-php")
+	name, built, err := image.Ensure(t.Context(), docker, "plain")
 
 	if err != nil || !built || name != want {
 		t.Fatalf("Ensure = %q, built %v, %v, want %q built", name, built, err, want)
@@ -94,7 +94,7 @@ func TestEnsureRemovesTheUnpackedFilesAlsoWhenTheBuildFails(t *testing.T) {
 		return commandtest.Fail(17)(ctx, c)
 	})
 
-	name, built, err := image.Ensure(t.Context(), docker, "laravel-php")
+	name, built, err := image.Ensure(t.Context(), docker, "plain")
 
 	if command.Code(err) != 17 || built || name != "" {
 		t.Errorf("Ensure = %q, built %v, %v, want the exit code 17 of the build and no image", name, built, err)
@@ -113,7 +113,7 @@ func TestEnsureBuildsNothingWhenItCannotAskForTheImage(t *testing.T) {
 		docker := &commandtest.Fake{}
 		docker.On(inspect, answer)
 
-		_, built, err := image.Ensure(t.Context(), docker, "laravel-php")
+		_, built, err := image.Ensure(t.Context(), docker, "plain")
 
 		if err == nil || built || len(docker.Calls) != 1 {
 			t.Errorf("%s: Ensure = built %v, %v after the commands %v, want an error and no build", name, built, err, docker.Calls)

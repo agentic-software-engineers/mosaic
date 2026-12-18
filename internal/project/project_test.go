@@ -23,7 +23,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
-		Stack:   "laravel-php",
+		Stack:   "plain",
 		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -36,7 +36,7 @@ func TestSaveWritesItsFile(t *testing.T) {
     "name": "shop",
     "repo": "https://example.com/team/shop.git",
     "host": "github",
-    "stack": "laravel-php",
+    "stack": "plain",
     "agent": "claude",
     "options": {
         "kit": "react"
@@ -77,7 +77,7 @@ func TestProjectIsReadBackAsSaved(t *testing.T) {
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
-		Stack:   "laravel-php",
+		Stack:   "plain",
 		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -106,7 +106,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"", "Shop", "shop 2", "2shop", "../shop", "shop/x"} {
-		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"})
+		err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"})
 
 		if !errors.Is(err, project.ErrName) {
 			t.Errorf("name %q: Save = %v, want %v", name, err, project.ErrName)
@@ -120,7 +120,7 @@ func TestSaveRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestProjectNameMayHaveSmallLettersDigitsAndHyphens(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
+	if err := project.Save(s, project.Project{Name: "shop-2", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
 		t.Errorf("Save = %v, want the name shop-2 accepted", err)
 	}
 }
@@ -129,7 +129,7 @@ func TestProjectsAreListedByName(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, name := range []string{"shop", "blog"} {
-		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Host: "github", Stack: "laravel-php", Agent: "claude"}); err != nil {
+		if err := project.Save(s, project.Project{Name: name, Repo: "https://example.com/team/" + name + ".git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
 			t.Fatalf("Save = %v", err)
 		}
 	}
@@ -217,7 +217,7 @@ func valid() project.Project {
 		Name:    "shop",
 		Repo:    "https://example.com/team/shop.git",
 		Host:    "github",
-		Stack:   "laravel-php",
+		Stack:   "plain",
 		Agent:   "claude",
 		Options: map[string]string{"kit": "react"},
 	}
@@ -382,11 +382,11 @@ func TestTheRulesOfAProjectCanBeAskedFromOutside(t *testing.T) {
 		text string
 		want bool
 	}{
-		{"stack name", project.IsStackName, "laravel-php", true},
+		{"stack name", project.IsStackName, "plain", true},
 		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 39), true},
 		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 40), false},
 		{"stack name", project.IsStackName, "", false},
-		{"stack name", project.IsStackName, "../laravel-php", false},
+		{"stack name", project.IsStackName, "../plain", false},
 		{"entry name", project.IsEntryName, "pg_admin2", true},
 		{"entry name", project.IsEntryName, "pg-admin", false},
 		{"entry name", project.IsEntryName, "App", false},

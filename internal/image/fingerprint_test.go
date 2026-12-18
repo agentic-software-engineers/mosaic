@@ -11,9 +11,9 @@ import (
 // small is a small stack as the tests build it.
 func small() fstest.MapFS {
 	return fstest.MapFS{
-		"Dockerfile":       {Data: []byte("FROM alpine\n")},
-		"mosaic":           {Data: []byte("#!/bin/sh\n")},
-		"lay/compose.yaml": {Data: []byte("services: {}\n")},
+		"Dockerfile":   {Data: []byte("FROM alpine\n")},
+		"mosaic":       {Data: []byte("#!/bin/sh\n")},
+		"compose.yaml": {Data: []byte("services: {}\n")},
 	}
 }
 
@@ -38,8 +38,8 @@ func TestFingerprintChangesWithEveryChangeOfTheFiles(t *testing.T) {
 			delete(files, "mosaic")
 		},
 		"a file in another folder": func(files fstest.MapFS) {
-			files["compose.yaml"] = files["lay/compose.yaml"]
-			delete(files, "lay/compose.yaml")
+			files["services/compose.yaml"] = files["compose.yaml"]
+			delete(files, "compose.yaml")
 		},
 		"a new file that is empty": func(files fstest.MapFS) { files["notes"] = &fstest.MapFile{} },
 		"a file less":              func(files fstest.MapFS) { delete(files, "mosaic") },
@@ -51,7 +51,7 @@ func TestFingerprintChangesWithEveryChangeOfTheFiles(t *testing.T) {
 		// The same characters in the same order, only the border between two files moves.
 		"a line that moves from one file into the next": func(files fstest.MapFS) {
 			files["Dockerfile"] = &fstest.MapFile{Data: []byte("FROM alpine\nservices: {}\n")}
-			files["lay/compose.yaml"] = &fstest.MapFile{}
+			files["compose.yaml"] = &fstest.MapFile{}
 		},
 	}
 	for name, change := range changes {
