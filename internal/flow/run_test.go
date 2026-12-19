@@ -36,6 +36,7 @@ type bench struct {
 
 // The starts of the commands a test answers in its own way.
 const (
+	account = "gh api"
 	inspect = "docker image inspect"
 	build   = "docker build"
 	clone   = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
@@ -78,6 +79,7 @@ func newBench(t *testing.T) *bench {
 	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
+	machine.On(account, commandtest.Print("12345\nshop-dev\nShop Developer\n"))
 	// Git makes the folder it clones into.
 	machine.On(clone, func(_ context.Context, c command.Command) error {
 		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
@@ -104,6 +106,7 @@ func (b *bench) commands() []string {
 	compose := b.compose()
 	remove := "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
 	return []string{
+		"gh api --hostname example.com user --jq .id, .login, (.name // .login)",
 		"docker image inspect --format {{.Id}} " + b.image,
 		remove,
 		clone + " --quiet https://example.com/team/shop.git " + filepath.Join(b.path, "repo"),
@@ -149,6 +152,8 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 
 	want := "Running issue 001 of shop (plain, kit react)\n" +
 		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log") + "\n" +
+		"Ask the Git host whom the sign-in belongs to\n" +
+		"    The commits of the run are written for Shop Developer.\n" +
 		"Prepare the image of plain\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
@@ -193,8 +198,8 @@ func TestRunBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Run = %v", err)
 	}
-	if built := b.machine.Calls[1]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
-		t.Errorf("the second command was %q, want the build of the image %s", built, b.image)
+	if built := b.machine.Calls[2]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
+		t.Errorf("the third command was %q, want the build of the image %s", built, b.image)
 	}
 	if said := "Prepare the image of plain\n    The image was missing and is built now.\n"; !strings.Contains(b.out.String(), said) {
 		t.Errorf("Run said\n%s\nwant in it\n%s", b.out.String(), said)
@@ -207,7 +212,7 @@ func TestRunEndsAtARepoThatIsEmpty(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !b.gone() || len(b.machine.Calls) != 5 {
+	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !b.gone() || len(b.machine.Calls) != 6 {
 		t.Errorf("Run = %v after %d commands, the folder gone %v, want the empty repo named at the clone, nothing started and the folder gone", err, len(b.machine.Calls), b.gone())
 	}
 }
@@ -232,12 +237,12 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		// ran is how many commands of a good run ran before the removal at the end.
 		ran int
 	}{
-		{"the clone", clone, "Clone the repo", 3},
-		{"the look for a commit", head, "Clone the repo", 4},
-		{"the look for the branch", known, "Take the branch feat/notes", 5},
-		{"the switch to the branch", "git switch", "Take the branch feat/notes", 6},
-		{"the start of the services", "COMPOSE up", "Start the services", 7},
-		{"the check of the services", "COMPOSE exec", "Check the services", 8},
+		{"the clone", clone, "Clone the repo", 4},
+		{"the look for a commit", head, "Clone the repo", 5},
+		{"the look for the branch", known, "Take the branch feat/notes", 6},
+		{"the switch to the branch", "git switch", "Take the branch feat/notes", 7},
+		{"the start of the services", "COMPOSE up", "Start the services", 8},
+		{"the check of the services", "COMPOSE exec", "Check the services", 9},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -267,8 +272,8 @@ func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
-		t.Errorf("Run = %v after %d commands, want the failed build named after 2 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
+	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
+		t.Errorf("Run = %v after %d commands, want the failed build named after 3 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
 }
 

@@ -56,6 +56,7 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
 	var stdout, stderr bytes.Buffer
 	machine := &commandtest.Fake{}
+	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
 	machine.On("git -c credential.helper= -c credential.helper=!gh auth git-credential clone", func(_ context.Context, c command.Command) error {
 		_, _ = c.Err.Write([]byte("remote: Not Found\nfatal: repository \x1b[31mnot found\n"))
 		return command.Exit{Command: c.String(), Code: 128}

@@ -28,6 +28,13 @@ func held(t *testing.T) *store.Store {
 	return s
 }
 
+// signedIn is a stand-in for the programs of the machine whose Git host names the account of its sign-in.
+func signedIn() *commandtest.Fake {
+	machine := &commandtest.Fake{}
+	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	return machine
+}
+
 // call runs mosaic run with the given words over the given store, on the given stand-in for the programs of the
 // machine, and hands back what it wrote.
 func call(machine *commandtest.Fake, s *store.Store, args ...string) (string, error) {
@@ -41,7 +48,7 @@ func call(machine *commandtest.Fake, s *store.Store, args ...string) (string, er
 }
 
 func TestRunOpensTheProjectOnTheMachineAndTakesItAway(t *testing.T) {
-	machine := &commandtest.Fake{}
+	machine := signedIn()
 
 	out, err := call(machine, held(t), "shop", "001")
 
@@ -49,13 +56,13 @@ func TestRunOpensTheProjectOnTheMachineAndTakesItAway(t *testing.T) {
 		t.Fatalf("mosaic run = %q, %v, want the run said from its start to its end", out, err)
 	}
 	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
-	if !strings.HasPrefix(first, "docker image inspect ") || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
-		t.Errorf("the commands went from %q to %q, want them from the question for the image to the removal of the folder", first, last)
+	if !strings.HasPrefix(first, "gh api ") || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
+		t.Errorf("the commands went from %q to %q, want them from the question for the account to the removal of the folder", first, last)
 	}
 }
 
 func TestRunNamesTheStepThatFailed(t *testing.T) {
-	machine := &commandtest.Fake{}
+	machine := signedIn()
 	machine.On("git", commandtest.Fail(128))
 
 	out, err := call(machine, held(t), "shop", "001")

@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
+	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
@@ -238,8 +239,34 @@ func written(t *testing.T, f folder.Folder, name string) string {
 	return string(data)
 }
 
-func TestStartWritesTheServicesAndTheImageBesideTheRepo(t *testing.T) {
+func TestAskAuthorKeepsTheAccountOfTheSignInAtTheHostOfTheRepo(t *testing.T) {
+	f, machine, _ := open(t)
+	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+
+	err := f.AskAuthor(t.Context())
+
+	want := host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
+	if err != nil || f.Author != want {
+		t.Errorf("AskAuthor = %v with the author %+v, want %+v", err, f.Author, want)
+	}
+	// The host is asked at the server the address of the repo names.
+	only(t, machine, "gh api --hostname example.com user --jq .id, .login, (.name // .login)")
+}
+
+func TestAskAuthorHandsBackWhatTheHostDidNotAnswer(t *testing.T) {
+	f, machine, _ := open(t)
+	machine.On("gh api", commandtest.Fail(4))
+
+	err := f.AskAuthor(t.Context())
+
+	if command.Code(err) != 4 || f.Author != (host.Account{}) {
+		t.Errorf("AskAuthor = %v with the author %+v, want the exit code 4 of gh and no author", err, f.Author)
+	}
+}
+
+func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	f, _, _ := open(t)
+	f.Author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
 
 	err := f.Start(t.Context())
 
@@ -251,8 +278,10 @@ func TestStartWritesTheServicesAndTheImageBesideTheRepo(t *testing.T) {
 	if got := written(t, f, "compose.yaml"); len(services) == 0 || got != string(services) {
 		t.Errorf("stack/compose.yaml reads %q, want the services of the stack plain", got)
 	}
-	// The image is the one value the services need from Mosaic.
-	want := "MOSAIC_IMAGE=" + stackImage + "\n"
+	// The name stands in single quotes, so that the space in it stays.
+	want := "MOSAIC_IMAGE=" + stackImage + "\n" +
+		"MOSAIC_AUTHOR_NAME='Shop Developer'\n" +
+		"MOSAIC_AUTHOR_EMAIL=12345+shop-dev@users.noreply.example.com\n"
 	if got := written(t, f, ".env"); got != want {
 		t.Errorf("stack/.env reads %q, want %q", got, want)
 	}

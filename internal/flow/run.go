@@ -53,12 +53,12 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, describe(p), log.Name()); err != nil {
 		return err
 	}
-	if err := f.walk(ctx, f.ready(opened)...); err != nil {
+	if err := f.walk(ctx, f.ready(&opened)...); err != nil {
 		return err
 	}
 	// From here on there is a folder with containers. It is taken away whatever happens, with time of its own
 	// when the work was stopped.
-	err = f.walk(ctx, f.open(opened, built)...)
+	err = f.walk(ctx, f.open(&opened, built)...)
 	removal, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalTime)
 	defer cancel()
 	if removed := f.walk(removal, step{"Remove the project folder", opened.Remove}); err == nil {
@@ -70,9 +70,16 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	return f.say("✓ The run of issue %s of %s is done", built.Number, p.Name)
 }
 
-// ready are the steps that make the machine ready for a project folder. They make no folder themselves.
-func (f Flow) ready(opened folder.Folder) []step {
+// ready are the steps that make the machine ready for a project folder. They make no folder themselves. The steps
+// share the folder: what one finds out, the next ones use.
+func (f Flow) ready(opened *folder.Folder) []step {
 	return []step{
+		{"Ask the Git host whom the sign-in belongs to", func(ctx context.Context) error {
+			if err := opened.AskAuthor(ctx); err != nil {
+				return err
+			}
+			return f.say("    The commits of the run are written for %s.", opened.Author.Name)
+		}},
 		{"Prepare the image of " + opened.Project.Stack, func(ctx context.Context) error {
 			_, built, err := image.Ensure(ctx, opened.Runner, opened.Project.Stack)
 			if err != nil || !built {
@@ -85,7 +92,7 @@ func (f Flow) ready(opened folder.Folder) []step {
 }
 
 // open are the steps from the clone of a project to its running services, for one issue.
-func (f Flow) open(opened folder.Folder, built issue.Issue) []step {
+func (f Flow) open(opened *folder.Folder, built issue.Issue) []step {
 	return []step{
 		{"Clone the repo", func(ctx context.Context) error {
 			if err := opened.Clone(ctx); err != nil {
@@ -107,7 +114,7 @@ func (f Flow) open(opened folder.Folder, built issue.Issue) []step {
 			}
 			return f.say("    The repo has no such branch: it is new.")
 		}},
-		{"Start the services", opened.Start},
+		{"Start the services", func(ctx context.Context) error { return opened.Start(ctx) }},
 		{"Check the services", opened.Check},
 	}
 }

@@ -3,7 +3,9 @@
 package host
 
 import (
+	"context"
 	"fmt"
+	"regexp"
 	"strings"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
@@ -12,6 +14,23 @@ import (
 
 // ErrNoHost is the error for a kind of Git host Mosaic has no way to.
 var ErrNoHost = fault.Invalid("no such kind of Git host")
+
+// ErrAccount is the error for an answer of the host that does not name the account of its sign-in.
+var ErrAccount = fault.Unavailable("the Git host did not say whom its sign-in belongs to")
+
+var (
+	accountID    = regexp.MustCompile(`^[0-9]{1,20}$`)
+	accountLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
+	// A name of letters, digits, spaces, dots, hyphens and underscores: one that needs no quoting anywhere.
+	accountName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
+	serverName  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
+)
+
+// Account is whom a sign-in at a Git host belongs to, as the name and the address a commit carries.
+type Account struct {
+	Name  string
+	Email string
+}
 
 // Host is one kind of Git host. Of finds it by its name: a Host made any other way answers nothing.
 type Host struct {
@@ -57,4 +76,34 @@ func (h Host) Git(dir string, args ...string) command.Command {
 		// Without a sign-in Git fails, it never asks in the terminal.
 		Set: []string{"GIT_TERMINAL_PROMPT=0"},
 	}
+}
+
+// Account asks the host at the given server whom its sign-in belongs to. The name is the one the account shows,
+// or the name of the account itself where that one is missing or not plain. The address is the one the host gives
+// every account for its commits: <number>+<account>@users.noreply.<server>.
+func (h Host) Account(ctx context.Context, r command.Runner, server string) (Account, error) {
+	if h.program == "" {
+		return Account{}, ErrNoHost
+	}
+	if !serverName.MatchString(server) {
+		return Account{}, fmt.Errorf("%w: %q is no server", ErrAccount, server)
+	}
+	asked := command.Command{
+		Name: h.program,
+		Args: []string{"api", "--hostname", server, "user", "--jq", ".id, .login, (.name // .login)"},
+	}
+	answer, err := command.Output(ctx, r, asked)
+	if err != nil {
+		return Account{}, err
+	}
+	// The answer comes from outside: every part is checked before it is used.
+	parts := strings.Split(answer, "\n")
+	if len(parts) != 3 || !accountID.MatchString(parts[0]) || !accountLogin.MatchString(parts[1]) {
+		return Account{}, ErrAccount
+	}
+	name := parts[2]
+	if !accountName.MatchString(name) {
+		name = parts[1]
+	}
+	return Account{Name: name, Email: parts[0] + "+" + parts[1] + "@users.noreply." + server}, nil
 }

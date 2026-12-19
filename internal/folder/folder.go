@@ -3,7 +3,7 @@
 //
 //	work/<name>/repo/                 the code of the project, the only folder a container sees
 //	work/<name>/stack/compose.yaml    the services of the stack
-//	work/<name>/stack/.env            the image they start from
+//	work/<name>/stack/.env            the image they start from and the name for the commits of the agent
 //
 // Every step is one command of git, docker or the program of the Git host, the same a developer would type by
 // hand. A step says whether it succeeded by the exit code of its command, never by what the command printed.
@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -53,6 +54,8 @@ type Folder struct {
 	Host host.Host
 	// Image is the image of the project's stack.
 	Image string
+	// Author is whom the commits of the agent are written for: the account of the sign-in at the Git host.
+	Author host.Account
 	// Name names the containers, networks and volumes of the folder, so that they meet no others on the machine.
 	Name   string
 	Runner command.Runner
@@ -130,6 +133,17 @@ func (f Folder) Switch(ctx context.Context, branch string) (made bool, err error
 	return made, f.Runner.Run(ctx, command.Command{Dir: f.Repo(), Name: "git", Args: append(args, branch)})
 }
 
+// AskAuthor asks the Git host of the repo whom its sign-in belongs to, and keeps the answer as the author of the
+// commits of the agent. That account pushes the commits later, so author and pusher are always the same.
+func (f *Folder) AskAuthor(ctx context.Context) error {
+	address, err := url.Parse(f.Project.Repo)
+	if err != nil {
+		return err
+	}
+	f.Author, err = f.Host.Account(ctx, f.Runner, address.Hostname())
+	return err
+}
+
 // Start writes the files of the stack beside the code, starts the services of the stack and waits until they
 // run. Services the repo brings itself are not among them.
 func (f Folder) Start(ctx context.Context) error {
@@ -139,7 +153,9 @@ func (f Folder) Start(ctx context.Context) error {
 	return f.Runner.Run(ctx, f.compose("up", "--detach", "--wait", "--wait-timeout", startTimeout))
 }
 
-// writeStack writes the services of the stack and the one value they need from Mosaic: the image, as MOSAIC_IMAGE.
+// writeStack writes the services of the stack and the values they need from Mosaic: the image and the author of
+// the commits. The name stands in single quotes, which keep a space in it; the host block lets no name through
+// that holds a quote.
 func (f Folder) writeStack() error {
 	files, err := stack.Files(f.Project.Stack)
 	if err != nil {
@@ -156,7 +172,8 @@ func (f Folder) writeStack() error {
 	if err := os.WriteFile(filepath.Join(dir, composeFile), services, 0o600); err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, valuesFile), []byte("MOSAIC_IMAGE="+f.Image+"\n"), 0o600)
+	values := fmt.Sprintf("MOSAIC_IMAGE=%s\nMOSAIC_AUTHOR_NAME='%s'\nMOSAIC_AUTHOR_EMAIL=%s\n", f.Image, f.Author.Name, f.Author.Email)
+	return os.WriteFile(filepath.Join(dir, valuesFile), []byte(values), 0o600)
 }
 
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
