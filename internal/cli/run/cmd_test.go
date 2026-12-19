@@ -45,7 +45,9 @@ func signedIn() *commandtest.Fake {
 // machine, and hands back what it wrote.
 func call(machine *commandtest.Fake, s *store.Store, args ...string) (string, error) {
 	var out bytes.Buffer
-	cmd := New(&cli.App{Out: &out, Store: s, Runner: machine})
+	// The machine holds a sign-in of the agent, and no certificates of its own.
+	getenv := func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] }
+	cmd := New(&cli.App{Out: &out, Store: s, Runner: machine, Getenv: getenv})
 	cmd.SilenceErrors = true
 	cmd.SilenceUsage = true
 	cmd.SetArgs(args)

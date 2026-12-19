@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
@@ -94,6 +96,8 @@ func newBench(t *testing.T) *bench {
 			Runner: machine,
 			Out:    out,
 			Now:    func() time.Time { return time.Date(2026, 12, 10, 8, 15, 30, 0, time.UTC) },
+			// The machine holds a sign-in of the agent, and no certificates of its own.
+			Getenv: func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] },
 		},
 		store: s, root: root, machine: machine, out: out,
 		work: filepath.Join(root, "work"), path: opened.Path, image: name, name: opened.Name,
@@ -119,9 +123,10 @@ func (b *bench) commands() []string {
 		"git switch --quiet feat/notes",
 		compose + " up --detach --wait --wait-timeout 120",
 		"git bundle create --quiet " + filepath.Join(b.path, "stack", "in.bundle") + " feat/notes",
-		compose + ` exec --no-TTY app sh -c mkdir -p /tmp/mosaic && cat > "/tmp/mosaic/$1" sh in.bundle`,
+		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
 		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
+		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --output-format stream-json --verbose",
 		remove,
 	}
 }
@@ -168,6 +173,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Start the services\n" +
 		"Hand the code to the container\n" +
 		"Check the services\n" +
+		"Let the agent work\n" +
 		"Remove the project folder\n" +
 		"✓ The run of issue 001 of shop is done\n"
 	if err != nil || b.out.String() != want {
@@ -254,6 +260,7 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 10},
 		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c git clone", "Hand the code to the container", 11},
 		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 12},
+		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -272,6 +279,73 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		if !b.gone() || strings.Contains(b.out.String(), "✓") {
 			t.Errorf("%s: the folder gone %v, said\n%s\nwant the folder gone and no success said", c.name, b.gone(), b.out.String())
 		}
+	}
+}
+
+func TestRunGivesTheAgentTheIssueAsItsTask(t *testing.T) {
+	b := newBench(t)
+	task := ""
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		task = string(content)
+		return err
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	if err != nil || !strings.Contains(task, "# Notes\n\nA page for notes.\n") || !strings.Contains(task, "Commit all your work") {
+		t.Errorf("Run = %v and the agent read %q, want the title and the description of the issue and the rules of a run", err, task)
+	}
+}
+
+func TestRunHandsTheDocumentsOfTheIssueToTheContainerBeforeTheAgentWorks(t *testing.T) {
+	b := newBench(t)
+	sketch := filepath.Join(t.TempDir(), "sketch.txt")
+	if err := os.WriteFile(sketch, []byte("the sketch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := issue.AddInput(b.store, "shop", "001", sketch); err != nil {
+		t.Fatalf("issue.AddInput = %v", err)
+	}
+	task := ""
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		task = string(content)
+		return err
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	handed := b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/sketch.txt`
+	at := slices.Index(b.machine.Calls, handed)
+	if err != nil || at < 0 || !strings.HasPrefix(b.machine.Calls[at+1], b.compose()+" exec --no-TTY app claude") {
+		t.Fatalf("Run = %v after the commands\n%s\nwant the document handed in right before the agent starts", err, strings.Join(b.machine.Calls, "\n"))
+	}
+	if !strings.Contains(b.out.String(), "Hand the documents of the issue to the container\nLet the agent work\n") ||
+		!strings.Contains(task, "Documents of this issue lie in /tmp/mosaic/input:\n\n- sketch.txt\n") {
+		t.Errorf("Run said\n%s\nand the agent read %q, want the step said and the document named in the task", b.out.String(), task)
+	}
+}
+
+func TestRunHandsTheCertificatesTheMachineNamesToTheAgent(t *testing.T) {
+	b := newBench(t)
+	certificates := filepath.Join(t.TempDir(), "machine.crt")
+	if err := os.WriteFile(certificates, []byte("the certificates"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.flow.Getenv = func(name string) string {
+		return map[string]string{"ANTHROPIC_API_KEY": "a-placeholder", "NODE_EXTRA_CA_CERTS": certificates}[name]
+	}
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	want := []string{
+		b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
+		b.compose() + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print --dangerously-skip-permissions --output-format stream-json --verbose",
+	}
+	at := slices.Index(b.machine.Calls, want[0])
+	if err != nil || at < 0 || b.machine.Calls[at+1] != want[1] {
+		t.Errorf("Run = %v after the commands\n%s\nwant in them\n%s", err, strings.Join(b.machine.Calls, "\n"), strings.Join(want, "\n"))
 	}
 }
 
@@ -342,9 +416,13 @@ func TestRunRefusesWhatCannotBeRunBeforeItTouchesAnything(t *testing.T) {
 		{"a project Mosaic does not hold", "blog", "001", project.ErrNoProject},
 		{"an issue the project does not hold", "shop", "007", issue.ErrNoIssue},
 		{"an issue number that is none", "shop", "../001", issue.ErrNumber},
+		{"a machine without a sign-in of the agent", "shop", "001", agent.ErrSignIn},
 	}
 	for _, c := range cases {
 		b := newBench(t)
+		if errors.Is(c.want, agent.ErrSignIn) {
+			b.flow.Getenv = func(string) string { return "" }
+		}
 
 		err := b.flow.Run(t.Context(), c.project, c.issue)
 

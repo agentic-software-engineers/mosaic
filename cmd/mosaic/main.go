@@ -33,7 +33,7 @@ func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 		report(errOut, err)
 		return 1
 	}
-	root := newRoot(&cli.App{Out: out, Store: store.Open(home), Runner: runner})
+	root := newRoot(&cli.App{Out: out, Store: store.Open(home), Runner: runner, Getenv: os.Getenv})
 	root.SetArgs(args)
 	if err := root.ExecuteContext(ctx); err != nil {
 		report(errOut, err)

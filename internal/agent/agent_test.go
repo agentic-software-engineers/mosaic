@@ -3,6 +3,7 @@ package agent_test
 import (
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/agent"
@@ -40,8 +41,94 @@ func TestOfRefusesWhatIsNoAgentAndNamesTheAgents(t *testing.T) {
 	}
 }
 
-func TestTheErrorOfAnAgentIsOfTheKindInvalid(t *testing.T) {
-	if !errors.Is(agent.ErrNoAgent, fault.ErrInvalid) {
-		t.Errorf("%q is not of the kind %q", agent.ErrNoAgent, fault.ErrInvalid)
+func TestCommandStartsClaudeCodeWithoutQuestionsAndWithEveryStepPrinted(t *testing.T) {
+	a, _ := agent.Of("claude")
+
+	command := a.Command()
+
+	want := []string{"claude", "--print", "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"}
+	if !reflect.DeepEqual(command, want) {
+		t.Errorf("Command = %q, want %q", command, want)
+	}
+	// The command handed out is a copy: changing it changes no agent.
+	command[0] = "sh"
+	if again := a.Command(); again[0] != "claude" {
+		t.Errorf("Command = %q after the handed-out command was changed, want claude first", again)
+	}
+}
+
+func TestCheckSignInTakesEitherVariableThatHoldsSomething(t *testing.T) {
+	a, _ := agent.Of("claude")
+	cases := map[string]map[string]string{
+		"the token of a subscription": {"CLAUDE_CODE_OAUTH_TOKEN": "x"},
+		"a key of the API":            {"ANTHROPIC_API_KEY": "x"},
+		"both":                        {"CLAUDE_CODE_OAUTH_TOKEN": "x", "ANTHROPIC_API_KEY": "x"},
+	}
+	for name, environment := range cases {
+		if err := a.CheckSignIn(func(variable string) string { return environment[variable] }); err != nil {
+			t.Errorf("%s: CheckSignIn = %v, want the sign-in found", name, err)
+		}
+	}
+}
+
+func TestCheckSignInNamesTheVariablesWhenNoneHoldsSomething(t *testing.T) {
+	a, _ := agent.Of("claude")
+	asked := []string{}
+
+	err := a.CheckSignIn(func(variable string) string {
+		asked = append(asked, variable)
+		return ""
+	})
+
+	want := "the coding agent has no sign-in on this machine: set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY"
+	if !errors.Is(err, agent.ErrSignIn) || err.Error() != want {
+		t.Errorf("CheckSignIn = %v, want %q", err, want)
+	}
+	if !reflect.DeepEqual(asked, []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"}) {
+		t.Errorf("the variables asked for were %q, want the two of the sign-in and no other", asked)
+	}
+}
+
+func TestTaskHoldsTheIssueItsDocumentsAndTheRulesOfARun(t *testing.T) {
+	task := agent.Task("Notes", "A page for notes.\n\n- with a title\n", "/tmp/mosaic/input", []string{"concept.md", "sketch.png"})
+
+	want := "You build one issue of a software project. The code of the project lies in the current folder, on the branch of the issue.\n" +
+		"\n" +
+		"# Notes\n" +
+		"\n" +
+		"A page for notes.\n\n- with a title\n" +
+		"\n" +
+		"Documents of this issue lie in /tmp/mosaic/input:\n" +
+		"\n" +
+		"- concept.md\n" +
+		"- sketch.png\n" +
+		"\n" +
+		"The rules of this run:\n" +
+		"\n" +
+		"- Commit all your work on the current branch. What is not committed when you end is lost.\n" +
+		"- Stay on the current branch and do not push: the program that started you hands your commits in.\n" +
+		"- You reach no address in the network. Everything you need is in the code and in the documents.\n"
+	if task != want {
+		t.Errorf("Task = %q, want %q", task, want)
+	}
+}
+
+func TestTaskOfAnIssueWithoutDocumentsNamesNone(t *testing.T) {
+	task := agent.Task("Notes", "A page for notes.", "/tmp/mosaic/input", nil)
+
+	if strings.Contains(task, "Documents") || !strings.Contains(task, "# Notes\n\nA page for notes.\n\nThe rules of this run:\n") {
+		t.Errorf("Task = %q, want the issue followed by the rules, with no word about documents", task)
+	}
+}
+
+func TestEveryErrorOfAnAgentHasItsKind(t *testing.T) {
+	kinds := map[error]error{
+		agent.ErrNoAgent: fault.ErrInvalid,
+		agent.ErrSignIn:  fault.ErrUnavailable,
+	}
+	for err, kind := range kinds {
+		if !errors.Is(err, kind) {
+			t.Errorf("%q is not of the kind %q", err, kind)
+		}
 	}
 }

@@ -28,6 +28,8 @@ type App struct {
 	Store *store.Store
 	// Runner runs the programs of the machine: git, docker and the program of the Git host.
 	Runner command.Runner
+	// Getenv reads a variable of the environment Mosaic runs in.
+	Getenv func(string) string
 }
 
 // Home is the folder Mosaic keeps its files in: the one MOSAIC_HOME names, else .local/share/mosaic in the home

@@ -15,6 +15,7 @@ package folder
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -53,6 +54,17 @@ const (
 
 // handed is the folder in the app container that takes what the program hands in. It lies in the memory.
 const handed = "/tmp/mosaic"
+
+// Documents is the folder in the app container that takes the documents of an issue.
+const Documents = handed + "/input"
+
+// TrustVariable names the variable that holds a file of certificates a program trusts on top of its own. A
+// machine behind a proxy that reads encrypted connections sets it, and the agent in the container needs the same
+// file to reach its model.
+const TrustVariable = "NODE_EXTRA_CA_CERTS"
+
+// trustFile is the name of that file in the app container.
+const trustFile = "ca.crt"
 
 // Folder is the project folder of one piece of work.
 type Folder struct {
@@ -197,12 +209,7 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := f.Runner.Run(ctx, pack); err != nil {
 		return err
 	}
-	packed, err := os.Open(bundle)
-	if err != nil {
-		return err
-	}
-	defer packed.Close()
-	if err := f.put(ctx, inBundle, packed); err != nil {
+	if err := f.putFile(ctx, inBundle, bundle); err != nil {
 		return err
 	}
 	// The bundle is deleted once it is cloned: it lies in the memory of the container.
@@ -210,10 +217,56 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 	return f.Runner.Run(ctx, f.exec("sh", "-c", clone, "sh", branch))
 }
 
+// HandInDocuments brings the documents of an issue into the app container: the files of the given names from the
+// given folder of the machine.
+func (f Folder) HandInDocuments(ctx context.Context, dir string, names []string) error {
+	for _, name := range names {
+		if err := f.putFile(ctx, "input/"+name, filepath.Join(dir, name)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Work is what the coding agent is started with.
+type Work struct {
+	// Command starts the agent in the app container, in the folder of the code.
+	Command []string
+	// Task is what the agent reads as its input.
+	Task string
+	// Trust is a file of certificates on the machine that the agent is to trust as well. Empty means none.
+	Trust string
+}
+
+// Work lets the coding agent work in the app container until it ends. What the agent prints is its report: the
+// exit code alone says whether it ended well.
+func (f Folder) Work(ctx context.Context, w Work) error {
+	args := []string{"exec", "--no-TTY"}
+	if w.Trust != "" {
+		if err := f.putFile(ctx, trustFile, w.Trust); err != nil {
+			return err
+		}
+		args = append(args, "--env", TrustVariable+"="+handed+"/"+trustFile)
+	}
+	start := f.compose(append(append(args, "app"), w.Command...)...)
+	start.In = strings.NewReader(w.Task)
+	return f.Runner.Run(ctx, start)
+}
+
+// putFile writes a file of the machine into the app container, under the given name.
+func (f Folder) putFile(ctx context.Context, name, path string) (err error) {
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, file.Close()) }()
+	return f.put(ctx, name, file)
+}
+
 // put writes a file into the app container: what the reader holds, under the given name in the folder for what is
-// handed in. The name is given to the shell as a value, never as a part of its script.
+// handed in. The path is given to the shell as a value, never as a part of its script.
 func (f Folder) put(ctx context.Context, name string, content io.Reader) error {
-	write := f.exec("sh", "-c", `mkdir -p `+handed+` && cat > "`+handed+`/$1"`, "sh", name)
+	write := f.exec("sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", handed+"/"+name)
 	write.In = content
 	return f.Runner.Run(ctx, write)
 }

@@ -54,6 +54,9 @@ func TestRunPrintsAnErrorOnceAndEndsWithOne(t *testing.T) {
 
 func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
+	// The machine of the test holds a sign-in of the agent, and no certificates of its own.
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-placeholder")
+	t.Setenv("NODE_EXTRA_CA_CERTS", "")
 	var stdout, stderr bytes.Buffer
 	machine := &commandtest.Fake{}
 	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))

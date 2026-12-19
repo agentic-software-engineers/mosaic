@@ -26,6 +26,8 @@ type Flow struct {
 	Out io.Writer
 	// Now is the time the log of a piece of work is named after.
 	Now func() time.Time
+	// Getenv reads a variable of the environment Mosaic runs in.
+	Getenv func(string) string
 }
 
 // step is one step of a piece of work.

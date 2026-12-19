@@ -341,7 +341,7 @@ func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
 
 	want := []string{
 		"git bundle create --quiet " + filepath.Join(f.Path, "stack", "in.bundle") + " feat/notes",
-		compose(f) + ` exec --no-TTY app sh -c mkdir -p /tmp/mosaic && cat > "/tmp/mosaic/$1" sh in.bundle`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
 		compose(f) + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
@@ -384,6 +384,109 @@ func TestHandInRefusesABranchOfAnotherForm(t *testing.T) {
 
 	if !errors.Is(err, issue.ErrBranch) || len(machine.Calls) != 0 {
 		t.Errorf("HandIn = %v after the commands %q, want %v and no command", err, machine.Calls, issue.ErrBranch)
+	}
+}
+
+// file writes a file of the given content into a folder of its own and returns the folder.
+func file(t *testing.T, name, content string) string {
+	t.Helper()
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// receiving keeps what the stand-in for Docker is given as the input of every command.
+func receiving(machine *commandtest.Fake) *[]string {
+	received := &[]string{}
+	machine.On("docker compose", func(_ context.Context, c command.Command) error {
+		if c.In == nil {
+			*received = append(*received, "")
+			return nil
+		}
+		content, err := io.ReadAll(c.In)
+		*received = append(*received, string(content))
+		return err
+	})
+	return received
+}
+
+func TestHandInDocumentsWritesEveryDocumentIntoTheContainer(t *testing.T) {
+	f, machine, _ := open(t)
+	received := receiving(machine)
+	dir := file(t, "concept.md", "the concept")
+	if err := os.WriteFile(filepath.Join(dir, "sketch.txt"), []byte("the sketch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	err := f.HandInDocuments(t.Context(), dir, []string{"concept.md", "sketch.txt"})
+
+	want := []string{
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/concept.md`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/sketch.txt`,
+	}
+	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"the concept", "the sketch"}) {
+		t.Errorf("HandInDocuments = %v after the commands %q with the inputs %q, want %q with both documents", err, machine.Calls, *received, want)
+	}
+}
+
+func TestHandInDocumentsEndsAtADocumentThatIsMissingOrNotWritten(t *testing.T) {
+	f, machine, _ := open(t)
+	dir := file(t, "concept.md", "the concept")
+
+	missing := f.HandInDocuments(t.Context(), dir, []string{"sketch.txt", "concept.md"})
+
+	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 0 {
+		t.Errorf("HandInDocuments = %v after the commands %q, want the missing file named and no command", missing, machine.Calls)
+	}
+	machine.On("docker compose", commandtest.Fail(1))
+	if err := f.HandInDocuments(t.Context(), dir, []string{"concept.md"}); command.Code(err) != 1 {
+		t.Errorf("HandInDocuments = %v, want the exit code 1 of docker", err)
+	}
+}
+
+func TestWorkStartsTheAgentInTheAppContainerWithItsTask(t *testing.T) {
+	f, machine, _ := open(t)
+	received := receiving(machine)
+
+	err := f.Work(t.Context(), folder.Work{Command: []string{"claude", "--print"}, Task: "Build the issue."})
+
+	if err != nil || !reflect.DeepEqual(*received, []string{"Build the issue."}) {
+		t.Fatalf("Work = %v with the inputs %q, want the task as the input of the agent", err, *received)
+	}
+	if start := only(t, machine, compose(f)+" exec --no-TTY app claude --print"); start.Dir != f.Path {
+		t.Errorf("docker ran in %q, want the folder %q", start.Dir, f.Path)
+	}
+}
+
+func TestWorkHandsTheCertificatesOfTheMachineToTheAgent(t *testing.T) {
+	f, machine, _ := open(t)
+	received := receiving(machine)
+	trust := filepath.Join(file(t, "machine.crt", "the certificates"), "machine.crt")
+
+	err := f.Work(t.Context(), folder.Work{Command: []string{"claude", "--print"}, Task: "Build the issue.", Trust: trust})
+
+	want := []string{
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
+		compose(f) + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print",
+	}
+	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"the certificates", "Build the issue."}) {
+		t.Errorf("Work = %v after the commands %q with the inputs %q, want %q with the certificates and the task", err, machine.Calls, *received, want)
+	}
+}
+
+func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t *testing.T) {
+	f, machine, _ := open(t)
+
+	missing := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x", Trust: filepath.Join(t.TempDir(), "missing.crt")})
+
+	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 0 {
+		t.Errorf("Work = %v after the commands %q, want the missing file named and no agent started", missing, machine.Calls)
+	}
+	machine.On("docker compose", commandtest.Fail(3))
+	if err := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x"}); command.Code(err) != 3 {
+		t.Errorf("Work = %v, want the exit code 3 of the agent", err)
 	}
 }
 

@@ -14,11 +14,11 @@ import (
 func New(app *cli.App) *cobra.Command {
 	return &cobra.Command{
 		Use:     "run <project> <issue>",
-		Short:   "Open a project on this machine for one of its issues and take it away again",
+		Short:   "Let the coding agent work on an issue of a project, in a container of its own",
 		Example: "  mosaic run shop 001",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now}
+			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now, Getenv: app.Getenv}
 			return running.Run(cmd.Context(), args[0], args[1])
 		},
 	}

@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
@@ -15,9 +16,20 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 )
 
-// Run opens a project on the machine for one of its issues, from the clone to its running services, and takes it
-// away again. Nothing is asked beforehand: a repo that cannot be reached or a stack that does not start fails the
-// step that needs it, and what the failed program said is in the log of the run.
+// job is what a run works on: an issue with what the developer wrote and handed in for it, and the agent that
+// builds it.
+type job struct {
+	issue        issue.Issue
+	description  string
+	documents    []string
+	documentsDir string
+	agent        agent.Agent
+}
+
+// Run opens a project on the machine for one of its issues, from the clone to its running services, lets the
+// coding agent work on the issue in the container, and takes everything away again. A repo that cannot be reached
+// or a stack that does not start fails the step that needs it, and what the failed program said is in the log of
+// the run.
 func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
@@ -29,6 +41,22 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// The file of the issue may have been changed by hand or by an agent since it was entered.
 	if err := built.Check(); err != nil {
+		return err
+	}
+	work := job{issue: built}
+	if work.agent, err = agent.Of(p.Agent); err != nil {
+		return err
+	}
+	if err := work.agent.CheckSignIn(f.Getenv); err != nil {
+		return err
+	}
+	if work.description, err = issue.Description(f.Store, p.Name, built.Number); err != nil {
+		return err
+	}
+	if work.documents, err = issue.Inputs(f.Store, p.Name, built.Number); err != nil {
+		return err
+	}
+	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, built.Number); err != nil {
 		return err
 	}
 	stackImage, err := image.Name(p.Stack)
@@ -58,7 +86,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// From here on there is a folder with containers. It is taken away whatever happens, with time of its own
 	// when the work was stopped.
-	err = f.walk(ctx, f.open(&opened, built)...)
+	err = f.walk(ctx, f.open(&opened, work)...)
 	removal, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalTime)
 	defer cancel()
 	if removed := f.walk(removal, step{"Remove the project folder", opened.Remove}); err == nil {
@@ -91,9 +119,10 @@ func (f Flow) ready(opened *folder.Folder) []step {
 	}
 }
 
-// open are the steps from the clone of a project to its running services, for one issue.
-func (f Flow) open(opened *folder.Folder, built issue.Issue) []step {
-	return []step{
+// open are the steps from the clone of a project to the end of the agent's work on one issue.
+func (f Flow) open(opened *folder.Folder, work job) []step {
+	built := work.issue
+	steps := []step{
 		{"Clone the repo", func(ctx context.Context) error {
 			if err := opened.Clone(ctx); err != nil {
 				return err
@@ -118,6 +147,18 @@ func (f Flow) open(opened *folder.Folder, built issue.Issue) []step {
 		{"Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }},
 		{"Check the services", opened.Check},
 	}
+	if len(work.documents) > 0 {
+		steps = append(steps, step{"Hand the documents of the issue to the container", func(ctx context.Context) error {
+			return opened.HandInDocuments(ctx, work.documentsDir, work.documents)
+		}})
+	}
+	return append(steps, step{"Let the agent work", func(ctx context.Context) error {
+		return opened.Work(ctx, folder.Work{
+			Command: work.agent.Command(),
+			Task:    agent.Task(built.Title, work.description, folder.Documents, work.documents),
+			Trust:   f.Getenv(folder.TrustVariable),
+		})
+	}})
 }
 
 // describe says in a few words what a project is made of: its stack and its options, in the order of their names.
