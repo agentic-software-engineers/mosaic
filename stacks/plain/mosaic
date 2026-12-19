@@ -18,7 +18,8 @@ die() {
 
 # check passes on a project without a program too: it looks at the environment only.
 check() {
-    mountpoint -q /workspace || die "The code of the project is not mounted at /workspace."
+    [ -d /workspace/.git ] || die "The code of the project is not in /workspace."
+    [ -w /workspace ] || die "The user $(id -un) may not write to /workspace."
     printf '✓ The environment of plain is ready.\n'
 }
 

@@ -1,6 +1,7 @@
 package stack_test
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -218,6 +219,39 @@ func TestFilesHoldWhatTheImageOfAStackIsBuiltFrom(t *testing.T) {
 				t.Errorf("the stack %s has the file %s: %v, want a file that is not empty", name, file, err)
 			}
 		}
+	}
+}
+
+func TestTheSettingsOfClaudeCodeInPlainFixWhatARunWorksWith(t *testing.T) {
+	files, err := stack.Files("plain")
+	if err != nil {
+		t.Fatalf("Files = %v", err)
+	}
+	content, err := fs.ReadFile(files, "claude/settings.json")
+	if err != nil {
+		t.Fatalf("the settings give %v", err)
+	}
+	var settings struct {
+		Attribution   map[string]string            `json:"attribution"`
+		Env           map[string]string            `json:"env"`
+		Model         string                       `json:"model"`
+		ModelSettings map[string]map[string]string `json:"modelSettings"`
+	}
+
+	err = json.Unmarshal(content, &settings)
+
+	// An empty text switches the line off: a missing entry would leave the line Claude Code adds by itself.
+	commit, hasCommit := settings.Attribution["commit"]
+	pr, hasPR := settings.Attribution["pr"]
+	if err != nil || !hasCommit || commit != "" || !hasPR || pr != "" {
+		t.Errorf("the settings read %+v, %v, want an empty attribution for commits and for pull requests", settings, err)
+	}
+	if settings.Env["ENABLE_CLAUDEAI_MCP_SERVERS"] != "false" {
+		t.Errorf("the settings read %+v, want the services of the claude.ai account switched off", settings)
+	}
+	// The model of a run is written down, so that it does not follow what the account takes by itself.
+	if settings.Model != "opus" || settings.ModelSettings["claude-opus-5-5"]["effortLevel"] != "medium" {
+		t.Errorf("the settings read %+v, want the model opus with a medium effort", settings)
 	}
 }
 

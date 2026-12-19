@@ -54,8 +54,12 @@ func TestRunPrintsAnErrorOnceAndEndsWithOne(t *testing.T) {
 
 func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
+	// The machine of the test holds a sign-in of the agent, and no certificates of its own.
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-placeholder")
+	t.Setenv("NODE_EXTRA_CA_CERTS", "")
 	var stdout, stderr bytes.Buffer
 	machine := &commandtest.Fake{}
+	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
 	machine.On("git -c credential.helper= -c credential.helper=!gh auth git-credential clone", func(_ context.Context, c command.Command) error {
 		_, _ = c.Err.Write([]byte("remote: Not Found\nfatal: repository \x1b[31mnot found\n"))
 		return command.Exit{Command: c.String(), Code: 128}
@@ -65,7 +69,11 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 		t.Fatalf("mosaic project add = the code %d and the error %q, want the project added", added, stderr.String())
 	}
 
-	code := run([]string{"run", "shop"}, &stdout, &stderr, machine)
+	if entered := run([]string{"issue", "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"}, &stdout, &stderr, machine); entered != 0 {
+		t.Fatalf("mosaic issue add = the code %d and the error %q, want the issue entered", entered, stderr.String())
+	}
+
+	code := run([]string{"run", "shop", "001"}, &stdout, &stderr, machine)
 
 	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
 	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
@@ -105,7 +113,7 @@ func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	steps := [][]string{
 		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"},
-		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes."},
+		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes.", "--branch", "feat/notes"},
 	}
 	for _, step := range steps {
 		if code := run(step, &stdout, &stderr, &commandtest.Fake{}); code != 0 {

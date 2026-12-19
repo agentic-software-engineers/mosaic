@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
+	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 )
@@ -65,9 +66,84 @@ func TestGitLetsGitAskTheProgramOfTheHostForTheToken(t *testing.T) {
 	}
 }
 
+func TestAccountAsksTheProgramOfTheHostWhomTheSignInBelongsTo(t *testing.T) {
+	machine := &commandtest.Fake{}
+	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+
+	account, err := github(t).Account(t.Context(), machine, "github.com")
+
+	want := host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.github.com"}
+	if err != nil || account != want {
+		t.Errorf("Account = %+v, %v, want %+v", account, err, want)
+	}
+	if asked := "gh api --hostname github.com user --jq .id, .login, (.name // .login)"; !reflect.DeepEqual(machine.Calls, []string{asked}) {
+		t.Errorf("the commands were %q, want only %q", machine.Calls, asked)
+	}
+}
+
+func TestAccountTakesTheNameOfTheAccountWhereTheShownNameIsNotPlain(t *testing.T) {
+	for _, shown := range []string{"O'Brien", "$(reboot)", "a\tb", " Shop", "'; rm -rf /", "Shop #1"} {
+		machine := &commandtest.Fake{}
+		machine.On("gh api", commandtest.Print("12345\nshop-dev\n"+shown+"\n"))
+
+		account, err := github(t).Account(t.Context(), machine, "github.com")
+
+		if err != nil || account.Name != "shop-dev" {
+			t.Errorf("for the shown name %q: Account = %+v, %v, want the name shop-dev", shown, account, err)
+		}
+	}
+}
+
+func TestAccountRefusesAnAnswerThatNamesNoAccount(t *testing.T) {
+	answers := map[string]string{
+		"nothing":                          "",
+		"two lines":                        "12345\nshop-dev\n",
+		"four lines":                       "12345\nshop-dev\nShop\nmore\n",
+		"a number that is none":            "12 345\nshop-dev\nShop\n",
+		"an account name with a space":     "12345\nshop dev\nShop\n",
+		"an account name that is a switch": "12345\n--force\nShop\n",
+	}
+	for name, answer := range answers {
+		machine := &commandtest.Fake{}
+		machine.On("gh api", commandtest.Print(answer))
+
+		account, err := github(t).Account(t.Context(), machine, "github.com")
+
+		if !errors.Is(err, host.ErrAccount) || account != (host.Account{}) {
+			t.Errorf("%s: Account = %+v, %v, want %v and no account", name, account, err, host.ErrAccount)
+		}
+	}
+}
+
+func TestAccountRefusesWhatIsNoServerAndHandsBackAFailureOfTheProgram(t *testing.T) {
+	machine := &commandtest.Fake{}
+
+	_, server := github(t).Account(t.Context(), machine, "--paginate")
+	_, kind := host.Host{}.Account(t.Context(), machine, "github.com")
+
+	if !errors.Is(server, host.ErrAccount) || !errors.Is(kind, host.ErrNoHost) || len(machine.Calls) != 0 {
+		t.Errorf("Account = %v and %v after the commands %q, want %v, %v and no command", server, kind, machine.Calls, host.ErrAccount, host.ErrNoHost)
+	}
+	machine.On("gh api", commandtest.Fail(4))
+	if _, err := github(t).Account(t.Context(), machine, "github.com"); command.Code(err) != 4 {
+		t.Errorf("Account = %v, want the exit code 4 of gh", err)
+	}
+}
+
+func TestPullRequestAsksTheProgramOfTheHostToOpenOneForTheBranch(t *testing.T) {
+	c := github(t).PullRequest("/work/shop/repo", "feat/notes", "--web", "/store/issue.md")
+
+	// A title that looks like a switch stays the title.
+	want := "gh pr create --head feat/notes --title=--web --body-file /store/issue.md"
+	if c.String() != want || c.Dir != "/work/shop/repo" {
+		t.Errorf("PullRequest = %q in %q, want %q in the repo", c, c.Dir, want)
+	}
+}
+
 func TestEveryErrorOfAHostHasItsKind(t *testing.T) {
 	kinds := map[error]error{
-		host.ErrNoHost: fault.ErrInvalid,
+		host.ErrNoHost:  fault.ErrInvalid,
+		host.ErrAccount: fault.ErrUnavailable,
 	}
 	for err, kind := range kinds {
 		if !errors.Is(err, kind) {

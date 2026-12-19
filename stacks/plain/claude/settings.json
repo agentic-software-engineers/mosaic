@@ -1,0 +1,15 @@
+{
+    "attribution": {
+        "commit": "",
+        "pr": ""
+    },
+    "env": {
+        "ENABLE_CLAUDEAI_MCP_SERVERS": "false"
+    },
+    "model": "opus",
+    "modelSettings": {
+        "claude-opus-5-5": {
+            "effortLevel": "medium"
+        }
+    }
+}

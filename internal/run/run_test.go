@@ -27,7 +27,7 @@ func notes(t *testing.T) (*store.Store, string) {
 	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
 		t.Fatalf("project.Save = %v", err)
 	}
-	if _, err := issue.Add(s, "shop", "Notes", "A page for notes."); err != nil {
+	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
 	return s, root
@@ -70,7 +70,7 @@ func TestRunIsReadBackAsSaved(t *testing.T) {
 		Ended:       started.Add(30 * time.Minute),
 		Result:      run.ResultDone,
 		Reason:      "all checks are green",
-		Branch:      "mosaic/feat/001-notes",
+		Branch:      "feat/notes",
 		PullRequest: "https://example.com/team/shop/pull/1",
 	}
 	if err := run.Save(s, "shop", "001", want); err != nil {

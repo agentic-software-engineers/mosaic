@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -12,11 +13,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -35,12 +38,17 @@ type bench struct {
 
 // The starts of the commands a test answers in its own way.
 const (
+	account = "gh api"
 	inspect = "docker image inspect"
 	build   = "docker build"
 	clone   = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
 	head    = "git rev-parse"
+	known   = "git rev-parse --verify --quiet refs/remotes"
 	down    = "docker compose --project-name"
 )
+
+// start is the commit the repo of the tests stands at when the agent starts.
+const start = "0123456789abcdef0123456789abcdef01234567"
 
 // shop is the project the tests run.
 func shop() project.Project {
@@ -54,8 +62,8 @@ func shop() project.Project {
 	}
 }
 
-// newBench is a bench that holds the project shop. Its machine has the image of the stack, clones into the work
-// folder and finds a commit in the repo.
+// newBench is a bench that holds the project shop with the issue 001. Its machine has the image of the stack,
+// clones into the work folder and finds a commit in the repo.
 func newBench(t *testing.T) *bench {
 	t.Helper()
 	root := t.TempDir()
@@ -73,6 +81,16 @@ func newBench(t *testing.T) *bench {
 	if err := project.Add(s, shop()); err != nil {
 		t.Fatalf("project.Add = %v", err)
 	}
+	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	machine.On(account, commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
+	machine.On("gh pr create", commandtest.Print("https://example.com/team/shop/pull/7\n"))
+	// Git writes the bundle it packs.
+	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
+		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
+	})
 	// Git makes the folder it clones into.
 	machine.On(clone, func(_ context.Context, c command.Command) error {
 		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
@@ -83,6 +101,8 @@ func newBench(t *testing.T) *bench {
 			Runner: machine,
 			Out:    out,
 			Now:    func() time.Time { return time.Date(2026, 12, 10, 8, 15, 30, 0, time.UTC) },
+			// The machine holds a sign-in of the agent, and no certificates of its own.
+			Getenv: func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] },
 		},
 		store: s, root: root, machine: machine, out: out,
 		work: filepath.Join(root, "work"), path: opened.Path, image: name, name: opened.Name,
@@ -99,12 +119,25 @@ func (b *bench) commands() []string {
 	compose := b.compose()
 	remove := "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
 	return []string{
+		"gh api --hostname example.com user --jq .id, .login, (.name // .login)",
 		"docker image inspect --format {{.Id}} " + b.image,
 		remove,
 		clone + " --quiet https://example.com/team/shop.git " + filepath.Join(b.path, "repo"),
 		"git rev-parse --verify --quiet HEAD",
+		"git rev-parse --verify --quiet refs/remotes/origin/feat/notes",
+		"git switch --quiet feat/notes",
 		compose + " up --detach --wait --wait-timeout 120",
+		"git bundle create --quiet " + filepath.Join(b.path, "stack", "in.bundle") + " feat/notes",
+		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
+		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
+		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
+		"git rev-parse --verify HEAD",
+		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
+		compose + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
+		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
+		"gh pr create --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
 		remove,
 	}
 }
@@ -118,7 +151,7 @@ func (b *bench) gone() bool {
 func TestRunOpensTheProjectAndTakesItAway(t *testing.T) {
 	b := newBench(t)
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err != nil {
 		t.Fatalf("Run = %v", err)
@@ -138,17 +171,26 @@ func TestRunOpensTheProjectAndTakesItAway(t *testing.T) {
 func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 	b := newBench(t)
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
-	want := "Running shop (plain, kit react)\n" +
-		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-run.log") + "\n" +
+	want := "Running issue 001 of shop (plain, kit react)\n" +
+		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log") + "\n" +
+		"Ask the Git host whom the sign-in belongs to\n" +
+		"    The commits of the run are written for Shop Developer.\n" +
 		"Prepare the image of plain\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
+		"Take the branch feat/notes\n" +
 		"Start the services\n" +
+		"Hand the code to the container\n" +
 		"Check the services\n" +
+		"Let the agent work\n" +
+		"Fetch the commits of the agent\n" +
+		"Push the branch feat/notes\n" +
+		"Open the pull request\n" +
+		"    https://example.com/team/shop/pull/7\n" +
 		"Remove the project folder\n" +
-		"✓ The run of shop is done\n"
+		"✓ The run of issue 001 of shop is done\n"
 	if err != nil || b.out.String() != want {
 		t.Errorf("Run = %v and said\n%s\nwant\n%s", err, b.out.String(), want)
 	}
@@ -158,11 +200,11 @@ func TestRunWritesEveryCommandIntoTheLogOfThisRun(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(b.compose()+" exec", commandtest.Print("✓ The environment of plain is ready.\n"))
 
-	if err := b.flow.Run(t.Context(), "shop"); err != nil {
+	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
 
-	log, err := os.ReadFile(filepath.Join(b.root, "logs", "20261210-081530-shop-run.log"))
+	log, err := os.ReadFile(filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log"))
 	if err != nil {
 		t.Fatalf("the log gives %v", err)
 	}
@@ -180,28 +222,39 @@ func TestRunBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(inspect, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err != nil {
 		t.Fatalf("Run = %v", err)
 	}
-	if built := b.machine.Calls[1]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
-		t.Errorf("the second command was %q, want the build of the image %s", built, b.image)
+	if built := b.machine.Calls[2]; !strings.HasPrefix(built, "docker build --tag "+b.image+" ") {
+		t.Errorf("the third command was %q, want the build of the image %s", built, b.image)
 	}
 	if said := "Prepare the image of plain\n    The image was missing and is built now.\n"; !strings.Contains(b.out.String(), said) {
 		t.Errorf("Run said\n%s\nwant in it\n%s", b.out.String(), said)
 	}
 }
 
-func TestRunSaysThatARepoIsEmptyAndGoesOn(t *testing.T) {
+func TestRunEndsAtARepoThatIsEmpty(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(head, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
-	said := "Clone the repo\n    The repo is empty.\nStart the services\n"
-	if err != nil || !strings.Contains(b.out.String(), said) {
-		t.Errorf("Run = %v and said\n%s\nwant no error and in it\n%s", err, b.out.String(), said)
+	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !b.gone() || len(b.machine.Calls) != 6 {
+		t.Errorf("Run = %v after %d commands, the folder gone %v, want the empty repo named at the clone, nothing started and the folder gone", err, len(b.machine.Calls), b.gone())
+	}
+}
+
+func TestRunMakesTheBranchTheRepoDoesNotHaveAndSaysSo(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(known, commandtest.Fail(1))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	said := "Take the branch feat/notes\n    The repo has no such branch: it is new.\n"
+	if err != nil || !strings.Contains(b.out.String(), said) || !slices.Contains(b.machine.Calls, "git switch --quiet --create feat/notes") {
+		t.Errorf("Run = %v after the commands\n%s\nand said\n%s\nwant the branch made and said as new", err, strings.Join(b.machine.Calls, "\n"), b.out.String())
 	}
 }
 
@@ -213,16 +266,28 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		// ran is how many commands of a good run ran before the removal at the end.
 		ran int
 	}{
-		{"the clone", clone, "Clone the repo", 3},
-		{"the look for a commit", head, "Clone the repo", 4},
-		{"the start of the services", "COMPOSE up", "Start the services", 5},
-		{"the check of the services", "COMPOSE exec", "Check the services", 6},
+		{"the clone", clone, "Clone the repo", 4},
+		{"the look for a commit", head, "Clone the repo", 5},
+		{"the look for the branch", known, "Take the branch feat/notes", 6},
+		{"the switch to the branch", "git switch", "Take the branch feat/notes", 7},
+		{"the start of the services", "COMPOSE up", "Start the services", 8},
+		{"the packing of the code", "git bundle create", "Hand the code to the container", 9},
+		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 10},
+		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c git clone", "Hand the code to the container", 11},
+		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 12},
+		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
+		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 14},
+		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 15},
+		{"the reading of the bundle", "COMPOSE exec --no-TTY app cat", "Fetch the commits of the agent", 16},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 17},
+		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 18},
+		{"the pull request", "gh pr create", "Open the pull request", 19},
 	}
 	for _, c := range cases {
 		b := newBench(t)
 		b.machine.On(strings.Replace(c.fails, "COMPOSE", b.compose(), 1), commandtest.Fail(42))
 
-		err := b.flow.Run(t.Context(), "shop")
+		err := b.flow.Run(t.Context(), "shop", "001")
 
 		if err == nil || !strings.HasPrefix(err.Error(), c.step+": ") || command.Code(err) != 42 {
 			t.Errorf("%s: Run = %v, want the step %q named with the exit code 42", c.name, err, c.step)
@@ -238,16 +303,161 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 	}
 }
 
+func TestRunGivesTheAgentTheIssueAsItsTask(t *testing.T) {
+	b := newBench(t)
+	task := ""
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		task = string(content)
+		return err
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	if err != nil || !strings.Contains(task, "# Notes\n\nA page for notes.\n") || !strings.Contains(task, "Commit all your work") {
+		t.Errorf("Run = %v and the agent read %q, want the title and the description of the issue and the rules of a run", err, task)
+	}
+}
+
+func TestRunHandsTheDocumentsOfTheIssueToTheContainerBeforeTheAgentWorks(t *testing.T) {
+	b := newBench(t)
+	sketch := filepath.Join(t.TempDir(), "sketch.txt")
+	if err := os.WriteFile(sketch, []byte("the sketch"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := issue.AddInput(b.store, "shop", "001", sketch); err != nil {
+		t.Fatalf("issue.AddInput = %v", err)
+	}
+	task := ""
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		task = string(content)
+		return err
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	handed := b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/sketch.txt`
+	at := slices.Index(b.machine.Calls, handed)
+	if err != nil || at < 0 || !strings.HasPrefix(b.machine.Calls[at+1], b.compose()+" exec --no-TTY app claude") {
+		t.Fatalf("Run = %v after the commands\n%s\nwant the document handed in right before the agent starts", err, strings.Join(b.machine.Calls, "\n"))
+	}
+	if !strings.Contains(b.out.String(), "Hand the documents of the issue to the container\nLet the agent work\n") ||
+		!strings.Contains(task, "Documents of this issue lie in /tmp/mosaic/input:\n\n- sketch.txt\n") {
+		t.Errorf("Run said\n%s\nand the agent read %q, want the step said and the document named in the task", b.out.String(), task)
+	}
+}
+
+func TestRunHandsTheCertificatesTheMachineNamesToTheAgent(t *testing.T) {
+	b := newBench(t)
+	certificates := filepath.Join(t.TempDir(), "machine.crt")
+	if err := os.WriteFile(certificates, []byte("the certificates"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.flow.Getenv = func(name string) string {
+		return map[string]string{"ANTHROPIC_API_KEY": "a-placeholder", "NODE_EXTRA_CA_CERTS": certificates}[name]
+	}
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	want := []string{
+		b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
+		b.compose() + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
+	}
+	at := slices.Index(b.machine.Calls, want[0])
+	if err != nil || at < 0 || b.machine.Calls[at+1] != want[1] {
+		t.Errorf("Run = %v after the commands\n%s\nwant in them\n%s", err, strings.Join(b.machine.Calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestRunWritesDownThatItIsDoneAndLeavesTheIssueBuilt(t *testing.T) {
+	b := newBench(t)
+	during := issue.State("")
+	b.machine.On(clone, func(_ context.Context, c command.Command) error {
+		going, _ := issue.Read(b.store, "shop", "001")
+		during = going.State
+		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	record, read := run.Read(b.store, "shop", "001", 1)
+	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || record.Ended.Before(record.Started) ||
+		record.Branch != "feat/notes" || record.PullRequest != "https://example.com/team/shop/pull/7" {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it done with its branch and its pull request", err, record, read)
+	}
+	built, _ := issue.Read(b.store, "shop", "001")
+	if during != issue.StateBuilding || built.State != issue.StateBuilt || built.PullRequest != "https://example.com/team/shop/pull/7" {
+		t.Errorf("the issue was %q during the run and is %+v after it, want it building and then built with its pull request", during, built)
+	}
+}
+
+func TestRunWritesDownWhyItBrokeAndLeavesTheIssueStuck(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(clone, commandtest.Fail(128))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	record, read := run.Read(b.store, "shop", "001", 1)
+	if err == nil || read != nil || record.Result != run.ResultBroken || !strings.HasPrefix(record.Reason, "Clone the repo: git ") ||
+		!strings.HasSuffix(record.Reason, " ended with exit code 128") || record.Ended.IsZero() || record.PullRequest != "" {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it broken with the failed step as its reason", err, record, read)
+	}
+	if stuck, _ := issue.Read(b.store, "shop", "001"); stuck.State != issue.StateStuck || stuck.PullRequest != "" {
+		t.Errorf("the issue is %+v, want it stuck without a pull request", stuck)
+	}
+}
+
+func TestASecondRunOfAnIssueGetsTheNextNumberAndAddsToItsPullRequest(t *testing.T) {
+	b := newBench(t)
+	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	b.out.Reset()
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	runs, list := run.List(b.store, "shop", "001")
+	said := "Open the pull request\n    It is open already: https://example.com/team/shop/pull/7\n"
+	if err != nil || list != nil || len(runs) != 2 || runs[1].Number != 2 || !strings.Contains(b.out.String(), said) {
+		t.Errorf("Run = %v with the runs %+v, %v, and said\n%s\nwant a second run that names the pull request of the first", err, runs, list, b.out.String())
+	}
+}
+
+func TestRunOpensNoSecondPullRequestForAnIssueThatHasOne(t *testing.T) {
+	b := newBench(t)
+	had, err := issue.Read(b.store, "shop", "001")
+	if err != nil {
+		t.Fatalf("issue.Read = %v", err)
+	}
+	had.PullRequest = "https://example.com/team/shop/pull/3"
+	if err := issue.Save(b.store, "shop", had); err != nil {
+		t.Fatalf("issue.Save = %v", err)
+	}
+
+	err = b.flow.Run(t.Context(), "shop", "001")
+
+	said := "Open the pull request\n    It is open already: https://example.com/team/shop/pull/3\n"
+	if err != nil || !strings.Contains(b.out.String(), said) {
+		t.Errorf("Run = %v and said\n%s\nwant in it\n%s", err, b.out.String(), said)
+	}
+	for _, call := range b.machine.Calls {
+		if strings.HasPrefix(call, "gh pr create") {
+			t.Errorf("the command %q ran, want no second pull request: the push added the commits to the first", call)
+		}
+	}
+}
+
 func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 	// A Docker that does not answer looks the same: it ends the question for the image with 1, and the build too.
 	b := newBench(t)
 	b.machine.On(inspect, commandtest.Fail(1))
 	b.machine.On(build, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
-		t.Errorf("Run = %v after %d commands, want the failed build named after 2 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
+	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
+		t.Errorf("Run = %v after %d commands, want the failed build named after 3 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
 }
 
@@ -267,7 +477,7 @@ func TestRunRemovesTheFolderAlsoWhenItIsStopped(t *testing.T) {
 		return ctx.Err()
 	})
 
-	err := b.flow.Run(ctx, "shop")
+	err := b.flow.Run(ctx, "shop", "001")
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run = %v, want the stop handed back", err)
@@ -289,7 +499,7 @@ func TestRunFailsWhenTheFolderCouldNotBeRemoved(t *testing.T) {
 		return nil
 	})
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Remove the project folder: ") || strings.Contains(b.out.String(), "✓") {
 		t.Errorf("Run = %v and said\n%s\nwant the removal named and no success said", err, b.out.String())
@@ -298,22 +508,31 @@ func TestRunFailsWhenTheFolderCouldNotBeRemoved(t *testing.T) {
 
 func TestRunRefusesWhatCannotBeRunBeforeItTouchesAnything(t *testing.T) {
 	cases := []struct {
-		name, project string
-		want          error
+		name, project, issue string
+		want                 error
 	}{
-		{"a name that cannot name a folder", "../shop", project.ErrName},
-		{"a project Mosaic does not hold", "blog", project.ErrNoProject},
+		{"a name that cannot name a folder", "../shop", "001", project.ErrName},
+		{"a project Mosaic does not hold", "blog", "001", project.ErrNoProject},
+		{"an issue the project does not hold", "shop", "007", issue.ErrNoIssue},
+		{"an issue number that is none", "shop", "../001", issue.ErrNumber},
+		{"a machine without a sign-in of the agent", "shop", "001", agent.ErrSignIn},
 	}
 	for _, c := range cases {
 		b := newBench(t)
+		if errors.Is(c.want, agent.ErrSignIn) {
+			b.flow.Getenv = func(string) string { return "" }
+		}
 
-		err := b.flow.Run(t.Context(), c.project)
+		err := b.flow.Run(t.Context(), c.project, c.issue)
 
 		_, logs := os.Stat(filepath.Join(b.root, "logs"))
 		_, work := os.Stat(b.work)
-		if !errors.Is(err, c.want) || len(b.machine.Calls) != 0 || b.out.Len() != 0 || !os.IsNotExist(logs) || !os.IsNotExist(work) {
-			t.Errorf("%s: Run = %v after the commands %q, said %q, logs: %v, work: %v, want %v and nothing done, said, logged or locked",
-				c.name, err, b.machine.Calls, b.out.String(), logs, work, c.want)
+		runs, _ := run.List(b.store, "shop", "001")
+		entered, _ := issue.Read(b.store, "shop", "001")
+		if !errors.Is(err, c.want) || len(b.machine.Calls) != 0 || b.out.Len() != 0 || !os.IsNotExist(logs) || !os.IsNotExist(work) ||
+			len(runs) != 0 || entered.State != issue.StateEntered {
+			t.Errorf("%s: Run = %v after the commands %q, said %q, logs: %v, work: %v, runs: %d, the issue %q, want %v and nothing done, said, logged, locked or written down",
+				c.name, err, b.machine.Calls, b.out.String(), logs, work, len(runs), entered.State, c.want)
 		}
 	}
 }
@@ -325,11 +544,11 @@ func TestRunRefusesAProjectThatIsBeingWorkedOn(t *testing.T) {
 		t.Fatalf("Lock = %v", err)
 	}
 
-	busy := b.flow.Run(t.Context(), "shop")
+	busy := b.flow.Run(t.Context(), "shop", "001")
 	if err := unlock(); err != nil {
 		t.Fatalf("unlock = %v", err)
 	}
-	free := b.flow.Run(t.Context(), "shop")
+	free := b.flow.Run(t.Context(), "shop", "001")
 
 	if !errors.Is(busy, run.ErrBusy) || free != nil {
 		t.Errorf("Run = %v while the project is taken and %v once it is free, want %v and no error", busy, free, run.ErrBusy)
@@ -339,7 +558,7 @@ func TestRunRefusesAProjectThatIsBeingWorkedOn(t *testing.T) {
 func TestRunGivesTheProjectFreeAgainAfterAFailure(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(clone, commandtest.Fail(128))
-	if err := b.flow.Run(t.Context(), "shop"); err == nil {
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
 		t.Fatal("Run = no error, want the clone to fail")
 	}
 

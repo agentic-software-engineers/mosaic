@@ -40,9 +40,7 @@ func show(app *cli.App, projectName, number string) error {
 	lines := []string{
 		shown.Number + " " + shown.Title,
 		fmt.Sprintf("%s, %s", shown.State, shown.Entered.Format("2006-01-02 15:04 MST")),
-	}
-	if shown.Branch != "" {
-		lines = append(lines, "branch: "+shown.Branch)
+		"branch: " + shown.Branch,
 	}
 	if shown.PullRequest != "" {
 		lines = append(lines, "pull request: "+shown.PullRequest)
