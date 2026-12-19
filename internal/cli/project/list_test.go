@@ -27,11 +27,11 @@ func TestListWritesTheProjectsByNameInColumns(t *testing.T) {
 	}
 }
 
-func TestListOfNoProjectsWritesNothing(t *testing.T) {
+func TestListOfNoProjectsSaysSo(t *testing.T) {
 	out, err := call(store.Open(t.TempDir()), "list")
 
-	if err != nil || out != "" {
-		t.Errorf("project list = %q, %v, want no output and no error", out, err)
+	if want := "No projects.\n"; err != nil || out != want {
+		t.Errorf("project list = %q, %v, want %q and no error", out, err, want)
 	}
 }
 
