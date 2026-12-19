@@ -30,11 +30,14 @@ func held(t *testing.T) *store.Store {
 	return s
 }
 
-// signedIn is a stand-in for the programs of the machine whose Git host names the account of its sign-in and
-// whose Git writes the bundles it packs.
+// signedIn is a stand-in for the programs of the machine as a run needs them: the Git host names the account of
+// its sign-in and the address of the pull request it opens, and Git names the commit of the repo and writes the
+// bundles it packs.
 func signedIn() *commandtest.Fake {
 	machine := &commandtest.Fake{}
 	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("gh pr create", commandtest.Print("https://example.com/team/shop/pull/7\n"))
+	machine.On("git rev-parse --verify HEAD", commandtest.Print("0123456789abcdef0123456789abcdef01234567\n"))
 	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
 		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
 	})

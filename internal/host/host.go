@@ -107,3 +107,14 @@ func (h Host) Account(ctx context.Context, r command.Runner, server string) (Acc
 	}
 	return Account{Name: name, Email: parts[0] + "+" + parts[1] + "@users.noreply." + server}, nil
 }
+
+// PullRequest is the command that opens a pull request for a branch of the repo in the given folder, with a
+// title and with the text of a file as its description. The program of the host prints the address of the pull
+// request. The title is joined to its switch, so that no title is read as a switch of its own.
+func (h Host) PullRequest(dir, branch, title, descriptionFile string) command.Command {
+	return command.Command{
+		Dir:  dir,
+		Name: h.program,
+		Args: []string{"pr", "create", "--head", branch, "--title=" + title, "--body-file", descriptionFile},
+	}
+}

@@ -22,6 +22,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
@@ -48,9 +49,17 @@ const (
 	stackDir    = "stack"
 	composeFile = "compose.yaml"
 	valuesFile  = ".env"
-	// inBundle is the bundle that carries the code into the app container.
-	inBundle = "in.bundle"
+	// inBundle is the bundle that carries the code into the app container, outBundle the one that carries the
+	// commits of the agent out of it.
+	inBundle  = "in.bundle"
+	outBundle = "out.bundle"
 )
+
+// ErrCommit is the error for a state of the repo that is no commit.
+var ErrCommit = fault.Unavailable("Git did not name the commit the repo stands at")
+
+// commit is the name of a commit as Git prints it.
+var commit = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
 // handed is the folder in the app container that takes what the program hands in. It lies in the memory.
 const handed = "/tmp/mosaic"
@@ -274,6 +283,72 @@ func (f Folder) put(ctx context.Context, name string, content io.Reader) error {
 // exec is a command that runs in the app container, as the user of the image.
 func (f Folder) exec(args ...string) command.Command {
 	return f.compose(append([]string{"exec", "--no-TTY", "app"}, args...)...)
+}
+
+// FetchCommits brings the commits of the agent out of the app container and onto the branch in the repo. Git in
+// the container packs what the branch gained since the code was handed in, the bundle comes out as one file, and
+// Git in the repo takes the commits from it. A bundle holds commits only: no setting and no hook of the container
+// reaches the repo. A branch the agent rewrote instead of adding to is refused.
+func (f Folder) FetchCommits(ctx context.Context, branch string) (err error) {
+	if err := issue.CheckBranch(branch); err != nil {
+		return err
+	}
+	// The repo was not touched since the code was handed in: it stands where the agent started.
+	start, err := command.Output(ctx, f.Runner, command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "HEAD"}})
+	if err != nil {
+		return err
+	}
+	if !commit.MatchString(start) {
+		return ErrCommit
+	}
+	inside := handed + "/" + outBundle
+	if err := f.Runner.Run(ctx, f.exec("git", "bundle", "create", "--quiet", inside, start+".."+branch)); err != nil {
+		return err
+	}
+	bundle := filepath.Join(f.Path, stackDir, outBundle)
+	file, err := os.OpenFile(bundle, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+	if err != nil {
+		return err
+	}
+	read := f.exec("cat", inside)
+	read.Out = file
+	if err := errors.Join(f.Runner.Run(ctx, read), file.Close()); err != nil {
+		return err
+	}
+	// Only forward: the commits of the agent follow the commit the repo stands at.
+	take := command.Command{
+		Dir:  f.Repo(),
+		Name: "git",
+		Args: []string{"-c", "core.hooksPath=/dev/null", "pull", "--quiet", "--ff-only", bundle, branch},
+	}
+	return f.Runner.Run(ctx, take)
+}
+
+// Push hands the branch to the Git host of the repo. No hook of the repo runs, and the branch is named in full on
+// both sides.
+func (f Folder) Push(ctx context.Context, branch string) error {
+	if err := issue.CheckBranch(branch); err != nil {
+		return err
+	}
+	ref := "refs/heads/" + branch
+	return f.Runner.Run(ctx, f.Host.Git(f.Repo(), "-c", "core.hooksPath=/dev/null", "push", "--quiet", "origin", ref+":"+ref))
+}
+
+// OpenPullRequest opens a pull request for the branch at the Git host, with the given title and the text of the
+// given file as its description, and hands back its address.
+func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionFile string) (string, error) {
+	if err := issue.CheckBranch(branch); err != nil {
+		return "", err
+	}
+	address, err := command.Output(ctx, f.Runner, f.Host.PullRequest(f.Repo(), branch, title, descriptionFile))
+	if err != nil {
+		return "", err
+	}
+	// The address comes from outside: it is checked before it is kept or shown.
+	if err := issue.CheckPullRequest(address); err != nil {
+		return "", err
+	}
+	return address, nil
 }
 
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.

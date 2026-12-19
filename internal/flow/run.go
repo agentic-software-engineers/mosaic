@@ -23,7 +23,11 @@ type job struct {
 	description  string
 	documents    []string
 	documentsDir string
-	agent        agent.Agent
+	// descriptionFile is the file of the description, which becomes the description of the pull request.
+	descriptionFile string
+	agent           agent.Agent
+	// pullRequest is the address of the pull request of the issue, once it is open.
+	pullRequest string
 }
 
 // Run opens a project on the machine for one of its issues, from the clone to its running services, lets the
@@ -43,7 +47,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err := built.Check(); err != nil {
 		return err
 	}
-	work := job{issue: built}
+	work := job{issue: built, pullRequest: built.PullRequest}
 	if work.agent, err = agent.Of(p.Agent); err != nil {
 		return err
 	}
@@ -57,6 +61,9 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 		return err
 	}
 	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, built.Number); err != nil {
+		return err
+	}
+	if work.descriptionFile, err = issue.DescriptionFile(f.Store, p.Name, built.Number); err != nil {
 		return err
 	}
 	stackImage, err := image.Name(p.Stack)
@@ -86,7 +93,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// From here on there is a folder with containers. It is taken away whatever happens, with time of its own
 	// when the work was stopped.
-	err = f.walk(ctx, f.open(&opened, work)...)
+	err = f.walk(ctx, f.open(&opened, &work)...)
 	removal, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalTime)
 	defer cancel()
 	if removed := f.walk(removal, step{"Remove the project folder", opened.Remove}); err == nil {
@@ -119,8 +126,9 @@ func (f Flow) ready(opened *folder.Folder) []step {
 	}
 }
 
-// open are the steps from the clone of a project to the end of the agent's work on one issue.
-func (f Flow) open(opened *folder.Folder, work job) []step {
+// open are the steps from the clone of a project to the pull request of one issue. The agent changes the code and
+// commits; every step around it is a fixed command of Mosaic.
+func (f Flow) open(opened *folder.Folder, work *job) []step {
 	built := work.issue
 	steps := []step{
 		{"Clone the repo", func(ctx context.Context) error {
@@ -152,13 +160,27 @@ func (f Flow) open(opened *folder.Folder, work job) []step {
 			return opened.HandInDocuments(ctx, work.documentsDir, work.documents)
 		}})
 	}
-	return append(steps, step{"Let the agent work", func(ctx context.Context) error {
-		return opened.Work(ctx, folder.Work{
-			Command: work.agent.Command(),
-			Task:    agent.Task(built.Title, work.description, folder.Documents, work.documents),
-			Trust:   f.Getenv(folder.TrustVariable),
-		})
-	}})
+	return append(steps,
+		step{"Let the agent work", func(ctx context.Context) error {
+			return opened.Work(ctx, folder.Work{
+				Command: work.agent.Command(),
+				Task:    agent.Task(built.Title, work.description, folder.Documents, work.documents),
+				Trust:   f.Getenv(folder.TrustVariable),
+			})
+		}},
+		step{"Fetch the commits of the agent", func(ctx context.Context) error { return opened.FetchCommits(ctx, built.Branch) }},
+		step{"Push the branch " + built.Branch, func(ctx context.Context) error { return opened.Push(ctx, built.Branch) }},
+		step{"Open the pull request", func(ctx context.Context) (err error) {
+			// An issue that was built before has its pull request: the push added the new commits to it.
+			if work.pullRequest != "" {
+				return f.say("    It is open already: %s", work.pullRequest)
+			}
+			if work.pullRequest, err = opened.OpenPullRequest(ctx, built.Branch, built.Title, work.descriptionFile); err != nil {
+				return err
+			}
+			return f.say("    %s", work.pullRequest)
+		}},
+	)
 }
 
 // describe says in a few words what a project is made of: its stack and its options, in the order of their names.

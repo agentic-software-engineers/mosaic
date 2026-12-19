@@ -234,6 +234,15 @@ func Description(s *store.Store, projectName, number string) (string, error) {
 	return string(text), err
 }
 
+// DescriptionFile is the file that holds what the developer wrote about an issue.
+func DescriptionFile(s *store.Store, projectName, number string) (string, error) {
+	folder, err := Dir(s, projectName, number)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Join(folder, "issue.md"), nil
+}
+
 // AddInput copies a document to an issue, under the name the file has.
 func AddInput(s *store.Store, projectName, number, file string) error {
 	if _, err := Read(s, projectName, number); err != nil {

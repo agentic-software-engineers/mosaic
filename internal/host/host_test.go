@@ -130,6 +130,16 @@ func TestAccountRefusesWhatIsNoServerAndHandsBackAFailureOfTheProgram(t *testing
 	}
 }
 
+func TestPullRequestAsksTheProgramOfTheHostToOpenOneForTheBranch(t *testing.T) {
+	c := github(t).PullRequest("/work/shop/repo", "feat/notes", "--web", "/store/issue.md")
+
+	// A title that looks like a switch stays the title.
+	want := "gh pr create --head feat/notes --title=--web --body-file /store/issue.md"
+	if c.String() != want || c.Dir != "/work/shop/repo" {
+		t.Errorf("PullRequest = %q in %q, want %q in the repo", c, c.Dir, want)
+	}
+}
+
 func TestEveryErrorOfAHostHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		host.ErrNoHost:  fault.ErrInvalid,

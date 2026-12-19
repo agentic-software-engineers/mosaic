@@ -490,6 +490,139 @@ func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t
 	}
 }
 
+// start is the commit the repos of the tests stand at.
+const start = "0123456789abcdef0123456789abcdef01234567"
+
+// standing lets the stand-in for Git name the commit the repo stands at, and makes the folder of the stack that
+// takes the bundle.
+func standing(t *testing.T, f folder.Folder, machine *commandtest.Fake) {
+	t.Helper()
+	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
+	if err := os.MkdirAll(filepath.Join(f.Path, "stack"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestFetchCommitsBringsWhatTheBranchGainedOutAsABundle(t *testing.T) {
+	f, machine, _ := open(t)
+	standing(t, f, machine)
+	machine.On(compose(f)+" exec --no-TTY app cat", commandtest.Print("the commits of the agent"))
+
+	err := f.FetchCommits(t.Context(), "feat/notes")
+
+	bundle := filepath.Join(f.Path, "stack", "out.bundle")
+	want := []string{
+		"git rev-parse --verify HEAD",
+		compose(f) + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
+		compose(f) + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + bundle + " feat/notes",
+	}
+	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
+		t.Fatalf("FetchCommits = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))
+	}
+	if got, read := os.ReadFile(bundle); read != nil || string(got) != "the commits of the agent" {
+		t.Errorf("the bundle on the machine reads %q, %v, want what the container printed", got, read)
+	}
+	// Git asks and takes in the repo.
+	if asked, taken := machine.Commands[0], machine.Commands[3]; asked.Dir != f.Repo() || taken.Dir != f.Repo() {
+		t.Errorf("git ran in %q and %q, want the repo %q twice", asked.Dir, taken.Dir, f.Repo())
+	}
+}
+
+func TestFetchCommitsEndsAtTheCommandThatFails(t *testing.T) {
+	cases := []struct {
+		name, fails string
+		ran         int
+	}{
+		{"the question for the commit", "git rev-parse", 1},
+		// Git refuses to pack a bundle without a commit: an agent that committed nothing ends the run here.
+		{"the packing in the container", "docker compose", 2},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", 4},
+	}
+	for _, c := range cases {
+		f, machine, _ := open(t)
+		standing(t, f, machine)
+		machine.On(c.fails, commandtest.Fail(128))
+
+		err := f.FetchCommits(t.Context(), "feat/notes")
+
+		if command.Code(err) != 128 || len(machine.Calls) != c.ran {
+			t.Errorf("%s: FetchCommits = %v after %d commands, want the exit code 128 after %d", c.name, err, len(machine.Calls), c.ran)
+		}
+	}
+}
+
+func TestFetchCommitsRefusesWhatIsNoCommitAndNoBranch(t *testing.T) {
+	f, machine, _ := open(t)
+	standing(t, f, machine)
+	machine.On("git rev-parse --verify HEAD", commandtest.Print("--all\n"))
+
+	answer := f.FetchCommits(t.Context(), "feat/notes")
+	branch := f.FetchCommits(t.Context(), "feat/notes --all")
+
+	if !errors.Is(answer, folder.ErrCommit) || !errors.Is(branch, issue.ErrBranch) || len(machine.Calls) != 1 {
+		t.Errorf("FetchCommits = %v and %v after the commands %q, want %v, %v and nothing packed", answer, branch, machine.Calls, folder.ErrCommit, issue.ErrBranch)
+	}
+}
+
+func TestPushHandsTheBranchToTheHostWithoutAHook(t *testing.T) {
+	f, machine, _ := open(t)
+
+	err := f.Push(t.Context(), "feat/notes")
+
+	if err != nil {
+		t.Fatalf("Push = %v", err)
+	}
+	push := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath=/dev/null "+
+		"push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes")
+	if push.Dir != f.Repo() || !reflect.DeepEqual(push.Set, []string{"GIT_TERMINAL_PROMPT=0"}) {
+		t.Errorf("git ran in %q with the variables %q, want the repo %q and no question in the terminal", push.Dir, push.Set, f.Repo())
+	}
+}
+
+func TestPushRefusesABranchOfAnotherFormAndHandsBackAFailureOfGit(t *testing.T) {
+	f, machine, _ := open(t)
+
+	form := f.Push(t.Context(), "main")
+
+	if !errors.Is(form, issue.ErrBranch) || len(machine.Calls) != 0 {
+		t.Errorf("Push = %v after the commands %q, want %v and no command", form, machine.Calls, issue.ErrBranch)
+	}
+	machine.On("git", commandtest.Fail(1))
+	if err := f.Push(t.Context(), "feat/notes"); command.Code(err) != 1 {
+		t.Errorf("Push = %v, want the exit code 1 of git", err)
+	}
+}
+
+func TestOpenPullRequestHandsBackTheAddressTheHostPrints(t *testing.T) {
+	f, machine, _ := open(t)
+	machine.On("gh pr create", commandtest.Print("https://example.com/team/shop/pull/7\n"))
+
+	address, err := f.OpenPullRequest(t.Context(), "feat/notes", "Notes", "/store/issue.md")
+
+	if err != nil || address != "https://example.com/team/shop/pull/7" {
+		t.Fatalf("OpenPullRequest = %q, %v, want the address of the pull request", address, err)
+	}
+	if opened := only(t, machine, "gh pr create --head feat/notes --title=Notes --body-file /store/issue.md"); opened.Dir != f.Repo() {
+		t.Errorf("gh ran in %q, want the repo %q", opened.Dir, f.Repo())
+	}
+}
+
+func TestOpenPullRequestRefusesAnAnswerThatIsNoAddressAndHandsBackAFailure(t *testing.T) {
+	f, machine, _ := open(t)
+	machine.On("gh pr create", commandtest.Print("Creating pull request for feat/notes into main\n"))
+
+	address, err := f.OpenPullRequest(t.Context(), "feat/notes", "Notes", "/store/issue.md")
+
+	if !errors.Is(err, issue.ErrPullRequest) || address != "" {
+		t.Errorf("OpenPullRequest = %q, %v, want %v and no address", address, err, issue.ErrPullRequest)
+	}
+	machine.On("gh pr create", commandtest.Fail(1))
+	if _, err := f.OpenPullRequest(t.Context(), "feat/notes", "Notes", "/store/issue.md"); command.Code(err) != 1 {
+		t.Errorf("OpenPullRequest = %v, want the exit code 1 of gh", err)
+	}
+}
+
 func TestCheckRunsTheCheckOfTheStackInTheAppContainer(t *testing.T) {
 	f, machine, _ := open(t)
 

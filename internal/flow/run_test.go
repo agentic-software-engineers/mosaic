@@ -47,6 +47,9 @@ const (
 	down    = "docker compose --project-name"
 )
 
+// start is the commit the repo of the tests stands at when the agent starts.
+const start = "0123456789abcdef0123456789abcdef01234567"
+
 // shop is the project the tests run.
 func shop() project.Project {
 	return project.Project{
@@ -82,6 +85,8 @@ func newBench(t *testing.T) *bench {
 		t.Fatalf("issue.Add = %v", err)
 	}
 	machine.On(account, commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
+	machine.On("gh pr create", commandtest.Print("https://example.com/team/shop/pull/7\n"))
 	// Git writes the bundle it packs.
 	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
 		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
@@ -127,6 +132,12 @@ func (b *bench) commands() []string {
 		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
 		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --output-format stream-json --verbose",
+		"git rev-parse --verify HEAD",
+		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
+		compose + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
+		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
+		"gh pr create --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
 		remove,
 	}
 }
@@ -174,6 +185,10 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Hand the code to the container\n" +
 		"Check the services\n" +
 		"Let the agent work\n" +
+		"Fetch the commits of the agent\n" +
+		"Push the branch feat/notes\n" +
+		"Open the pull request\n" +
+		"    https://example.com/team/shop/pull/7\n" +
 		"Remove the project folder\n" +
 		"✓ The run of issue 001 of shop is done\n"
 	if err != nil || b.out.String() != want {
@@ -261,6 +276,12 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c git clone", "Hand the code to the container", 11},
 		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 12},
 		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
+		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 14},
+		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 15},
+		{"the reading of the bundle", "COMPOSE exec --no-TTY app cat", "Fetch the commits of the agent", 16},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 17},
+		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 18},
+		{"the pull request", "gh pr create", "Open the pull request", 19},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -346,6 +367,30 @@ func TestRunHandsTheCertificatesTheMachineNamesToTheAgent(t *testing.T) {
 	at := slices.Index(b.machine.Calls, want[0])
 	if err != nil || at < 0 || b.machine.Calls[at+1] != want[1] {
 		t.Errorf("Run = %v after the commands\n%s\nwant in them\n%s", err, strings.Join(b.machine.Calls, "\n"), strings.Join(want, "\n"))
+	}
+}
+
+func TestRunOpensNoSecondPullRequestForAnIssueThatHasOne(t *testing.T) {
+	b := newBench(t)
+	had, err := issue.Read(b.store, "shop", "001")
+	if err != nil {
+		t.Fatalf("issue.Read = %v", err)
+	}
+	had.PullRequest = "https://example.com/team/shop/pull/3"
+	if err := issue.Save(b.store, "shop", had); err != nil {
+		t.Fatalf("issue.Save = %v", err)
+	}
+
+	err = b.flow.Run(t.Context(), "shop", "001")
+
+	said := "Open the pull request\n    It is open already: https://example.com/team/shop/pull/3\n"
+	if err != nil || !strings.Contains(b.out.String(), said) {
+		t.Errorf("Run = %v and said\n%s\nwant in it\n%s", err, b.out.String(), said)
+	}
+	for _, call := range b.machine.Calls {
+		if strings.HasPrefix(call, "gh pr create") {
+			t.Errorf("the command %q ran, want no second pull request: the push added the commits to the first", call)
+		}
 	}
 }
 
