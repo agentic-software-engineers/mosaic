@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -173,6 +174,51 @@ func TestHasCommitsReadsTheExitCodeOfGit(t *testing.T) {
 		if asked := only(t, machine, "git rev-parse --verify --quiet HEAD"); asked.Dir != f.Repo() {
 			t.Errorf("%s: git ran in %q, want the repo %q", c.name, asked.Dir, f.Repo())
 		}
+	}
+}
+
+func TestSwitchTakesTheBranchTheRepoHas(t *testing.T) {
+	f, machine, _ := open(t)
+
+	made, err := f.Switch(t.Context(), "feat/notes")
+
+	want := []string{
+		"git rev-parse --verify --quiet refs/remotes/origin/feat/notes",
+		"git switch --quiet feat/notes",
+	}
+	if err != nil || made || !reflect.DeepEqual(machine.Calls, want) {
+		t.Errorf("Switch = made %v, %v after the commands %q, want the branch taken by %q", made, err, machine.Calls, want)
+	}
+	for _, c := range machine.Commands {
+		if c.Dir != f.Repo() {
+			t.Errorf("%s ran in %q, want the repo %q", c, c.Dir, f.Repo())
+		}
+	}
+}
+
+func TestSwitchMakesABranchTheRepoDoesNotHave(t *testing.T) {
+	f, machine, _ := open(t)
+	// Git ends with 1 when the name stands for no commit.
+	machine.On("git rev-parse", commandtest.Fail(1))
+
+	made, err := f.Switch(t.Context(), "feat/notes")
+
+	if last := machine.Calls[len(machine.Calls)-1]; err != nil || !made || last != "git switch --quiet --create feat/notes" {
+		t.Errorf("Switch = made %v, %v with the last command %q, want the branch made", made, err, last)
+	}
+}
+
+func TestSwitchRefusesABranchOfAnotherFormAndHandsBackAFailureOfGit(t *testing.T) {
+	f, machine, _ := open(t)
+
+	_, form := f.Switch(t.Context(), "--orphan")
+
+	if !errors.Is(form, issue.ErrBranch) || len(machine.Calls) != 0 {
+		t.Errorf("Switch = %v after the commands %q, want %v and no command", form, machine.Calls, issue.ErrBranch)
+	}
+	machine.On("git rev-parse", commandtest.Fail(128))
+	if _, err := f.Switch(t.Context(), "feat/notes"); command.Code(err) != 128 || len(machine.Calls) != 1 {
+		t.Errorf("Switch = %v after the commands %q, want the exit code 128 of git and no switch", err, machine.Calls)
 	}
 }
 

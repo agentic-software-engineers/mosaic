@@ -58,7 +58,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// From here on there is a folder with containers. It is taken away whatever happens, with time of its own
 	// when the work was stopped.
-	err = f.walk(ctx, f.open(opened)...)
+	err = f.walk(ctx, f.open(opened, built)...)
 	removal, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalTime)
 	defer cancel()
 	if removed := f.walk(removal, step{"Remove the project folder", opened.Remove}); err == nil {
@@ -84,18 +84,28 @@ func (f Flow) ready(opened folder.Folder) []step {
 	}
 }
 
-// open are the steps from the clone of a project to its running services.
-func (f Flow) open(opened folder.Folder) []step {
+// open are the steps from the clone of a project to its running services, for one issue.
+func (f Flow) open(opened folder.Folder, built issue.Issue) []step {
 	return []step{
 		{"Clone the repo", func(ctx context.Context) error {
 			if err := opened.Clone(ctx); err != nil {
 				return err
 			}
 			has, err := opened.HasCommits(ctx)
-			if err != nil || has {
+			if err != nil {
 				return err
 			}
-			return f.say("    The repo is empty.")
+			if !has {
+				return folder.ErrEmpty
+			}
+			return nil
+		}},
+		{"Take the branch " + built.Branch, func(ctx context.Context) error {
+			made, err := opened.Switch(ctx, built.Branch)
+			if err != nil || !made {
+				return err
+			}
+			return f.say("    The repo has no such branch: it is new.")
 		}},
 		{"Start the services", opened.Start},
 		{"Check the services", opened.Check},

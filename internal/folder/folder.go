@@ -21,6 +21,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -28,6 +29,9 @@ import (
 
 // ErrPath is the error for a data folder Docker cannot be given.
 var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon in its path")
+
+// ErrEmpty is the error for a repo without a commit: it has no state a branch could start from.
+var ErrEmpty = fault.Unavailable("the repo is empty: it needs a first commit before an issue can be built")
 
 // startTimeout is how many seconds the services of a folder get to start.
 const startTimeout = "120"
@@ -104,6 +108,26 @@ func (f Folder) HasCommits(ctx context.Context) (bool, error) {
 	default:
 		return false, err
 	}
+}
+
+// Switch puts the code on the branch of an issue: the branch of that name the repo has at its host, else a new
+// one from where the clone stands. It reports whether it made the branch.
+func (f Folder) Switch(ctx context.Context, branch string) (made bool, err error) {
+	if err := issue.CheckBranch(branch); err != nil {
+		return false, err
+	}
+	known := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch}}
+	args := []string{"switch", "--quiet"}
+	switch err := f.Runner.Run(ctx, known); command.Code(err) {
+	case 0:
+	// Git ends with 1 when the repo has no branch of this name.
+	case 1:
+		made = true
+		args = append(args, "--create")
+	default:
+		return false, err
+	}
+	return made, f.Runner.Run(ctx, command.Command{Dir: f.Repo(), Name: "git", Args: append(args, branch)})
 }
 
 // Start writes the files of the stack beside the code, starts the services of the stack and waits until they

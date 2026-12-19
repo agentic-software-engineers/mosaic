@@ -40,6 +40,7 @@ const (
 	build   = "docker build"
 	clone   = "git -c credential.helper= -c credential.helper=!gh auth git-credential clone"
 	head    = "git rev-parse"
+	known   = "git rev-parse --verify --quiet refs/remotes"
 	down    = "docker compose --project-name"
 )
 
@@ -107,6 +108,8 @@ func (b *bench) commands() []string {
 		remove,
 		clone + " --quiet https://example.com/team/shop.git " + filepath.Join(b.path, "repo"),
 		"git rev-parse --verify --quiet HEAD",
+		"git rev-parse --verify --quiet refs/remotes/origin/feat/notes",
+		"git switch --quiet feat/notes",
 		compose + " up --detach --wait --wait-timeout 120",
 		compose + " exec --no-TTY app mosaic check",
 		remove,
@@ -149,6 +152,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Prepare the image of plain\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
+		"Take the branch feat/notes\n" +
 		"Start the services\n" +
 		"Check the services\n" +
 		"Remove the project folder\n" +
@@ -197,15 +201,26 @@ func TestRunBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	}
 }
 
-func TestRunSaysThatARepoIsEmptyAndGoesOn(t *testing.T) {
+func TestRunEndsAtARepoThatIsEmpty(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(head, commandtest.Fail(1))
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	said := "Clone the repo\n    The repo is empty.\nStart the services\n"
-	if err != nil || !strings.Contains(b.out.String(), said) {
-		t.Errorf("Run = %v and said\n%s\nwant no error and in it\n%s", err, b.out.String(), said)
+	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !b.gone() || len(b.machine.Calls) != 5 {
+		t.Errorf("Run = %v after %d commands, the folder gone %v, want the empty repo named at the clone, nothing started and the folder gone", err, len(b.machine.Calls), b.gone())
+	}
+}
+
+func TestRunMakesTheBranchTheRepoDoesNotHaveAndSaysSo(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(known, commandtest.Fail(1))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	said := "Take the branch feat/notes\n    The repo has no such branch: it is new.\n"
+	if err != nil || !strings.Contains(b.out.String(), said) || !slices.Contains(b.machine.Calls, "git switch --quiet --create feat/notes") {
+		t.Errorf("Run = %v after the commands\n%s\nand said\n%s\nwant the branch made and said as new", err, strings.Join(b.machine.Calls, "\n"), b.out.String())
 	}
 }
 
@@ -219,8 +234,10 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 	}{
 		{"the clone", clone, "Clone the repo", 3},
 		{"the look for a commit", head, "Clone the repo", 4},
-		{"the start of the services", "COMPOSE up", "Start the services", 5},
-		{"the check of the services", "COMPOSE exec", "Check the services", 6},
+		{"the look for the branch", known, "Take the branch feat/notes", 5},
+		{"the switch to the branch", "git switch", "Take the branch feat/notes", 6},
+		{"the start of the services", "COMPOSE up", "Start the services", 7},
+		{"the check of the services", "COMPOSE exec", "Check the services", 8},
 	}
 	for _, c := range cases {
 		b := newBench(t)
