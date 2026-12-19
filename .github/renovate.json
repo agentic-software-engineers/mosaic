@@ -77,10 +77,11 @@
       "pinDigests": false
     },
     {
-      "description": "Indirect Go modules get updates too.",
+      "description": "Indirect Go modules get updates too, and go mod tidy keeps go.sum in step.",
       "matchManagers": ["gomod"],
       "matchDepTypes": ["indirect"],
-      "enabled": true
+      "enabled": true,
+      "postUpdateOptions": ["gomodTidy"]
     },
     {
       "description": "Patch and minor updates of a Go module come as one update.",
