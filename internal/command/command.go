@@ -26,6 +26,8 @@ type Command struct {
 	Unset []string
 	// Set holds variables the program gets on top of the environment, each as NAME=value.
 	Set []string
+	// In holds what the program reads as its input. Without it the program reads nothing.
+	In  io.Reader
 	Out io.Writer
 	Err io.Writer
 }

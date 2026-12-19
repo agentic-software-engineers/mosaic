@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -62,6 +63,24 @@ func TestRunPassesOnWhatTheProgramPrints(t *testing.T) {
 	if err != nil || out.String() != "result\n" || errs.String() != "message\n" {
 		t.Errorf("Run = %v with %q in Out and %q in Err, want no error with %q and %q",
 			err, out.String(), errs.String(), "result\n", "message\n")
+	}
+}
+
+func TestRunGivesTheProgramItsInput(t *testing.T) {
+	var out bytes.Buffer
+	c := command.Command{Name: "sh", Args: []string{"-c", "cat"}, In: strings.NewReader("a page for notes\n"), Out: &out}
+
+	if err := (command.System{}).Run(t.Context(), c); err != nil || out.String() != "a page for notes\n" {
+		t.Errorf("Run = %v and the program printed %q, want its input handed back", err, out.String())
+	}
+}
+
+func TestRunGivesAProgramWithoutInputNothingToRead(t *testing.T) {
+	var out bytes.Buffer
+	c := command.Command{Name: "sh", Args: []string{"-c", "cat; echo end"}, Out: &out}
+
+	if err := (command.System{}).Run(t.Context(), c); err != nil || out.String() != "end\n" {
+		t.Errorf("Run = %v and the program printed %q, want it to read nothing and go on", err, out.String())
 	}
 }
 

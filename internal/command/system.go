@@ -21,6 +21,7 @@ type System struct{}
 func (System) Run(ctx context.Context, c Command) error {
 	cmd := exec.CommandContext(ctx, c.Name, c.Args...) //nolint:gosec // G204: Mosaic itself names the programs it starts
 	cmd.Dir = c.Dir
+	cmd.Stdin = c.In
 	cmd.Stdout = c.Out
 	cmd.Stderr = c.Err
 	// Of two entries of one name the program gets the later one: Set wins over the environment.
