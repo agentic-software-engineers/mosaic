@@ -33,8 +33,12 @@ var agents = []Agent{
 	{
 		Name:   "claude",
 		signIn: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-		// stream-json prints every step of the agent as a line of its own, which the log of the run keeps.
-		command: []string{"claude", "--print", "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"},
+		// The settings lie in the image of the stack. stream-json prints every step of the agent as a line of its
+		// own, which the log of the run keeps.
+		command: []string{
+			"claude", "--print", "--dangerously-skip-permissions", "--settings", "/etc/mosaic/claude/settings.json",
+			"--output-format", "stream-json", "--verbose",
+		},
 	},
 }
 

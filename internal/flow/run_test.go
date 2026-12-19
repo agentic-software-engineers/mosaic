@@ -131,7 +131,7 @@ func (b *bench) commands() []string {
 		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
 		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
-		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --output-format stream-json --verbose",
+		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 		"git rev-parse --verify HEAD",
 		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
 		compose + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
@@ -362,7 +362,7 @@ func TestRunHandsTheCertificatesTheMachineNamesToTheAgent(t *testing.T) {
 
 	want := []string{
 		b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
-		b.compose() + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print --dangerously-skip-permissions --output-format stream-json --verbose",
+		b.compose() + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 	}
 	at := slices.Index(b.machine.Calls, want[0])
 	if err != nil || at < 0 || b.machine.Calls[at+1] != want[1] {

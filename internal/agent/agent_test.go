@@ -41,12 +41,15 @@ func TestOfRefusesWhatIsNoAgentAndNamesTheAgents(t *testing.T) {
 	}
 }
 
-func TestCommandStartsClaudeCodeWithoutQuestionsAndWithEveryStepPrinted(t *testing.T) {
+func TestCommandStartsClaudeCodeWithoutQuestionsWithItsSettingsAndWithEveryStepPrinted(t *testing.T) {
 	a, _ := agent.Of("claude")
 
 	command := a.Command()
 
-	want := []string{"claude", "--print", "--dangerously-skip-permissions", "--output-format", "stream-json", "--verbose"}
+	want := []string{
+		"claude", "--print", "--dangerously-skip-permissions", "--settings", "/etc/mosaic/claude/settings.json",
+		"--output-format", "stream-json", "--verbose",
+	}
 	if !reflect.DeepEqual(command, want) {
 		t.Errorf("Command = %q, want %q", command, want)
 	}
