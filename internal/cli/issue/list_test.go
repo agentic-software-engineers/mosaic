@@ -31,11 +31,11 @@ func TestListWritesTheIssuesByNumberInColumns(t *testing.T) {
 	}
 }
 
-func TestListOfAProjectWithoutIssuesWritesNothing(t *testing.T) {
+func TestListOfAProjectWithoutIssuesSaysSo(t *testing.T) {
 	out, err := call(shop(t), "list", "shop")
 
-	if err != nil || out != "" {
-		t.Errorf("issue list = %q, %v, want no output and no error", out, err)
+	if want := "No issues.\n"; err != nil || out != want {
+		t.Errorf("issue list = %q, %v, want %q and no error", out, err, want)
 	}
 }
 

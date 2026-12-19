@@ -21,6 +21,10 @@ func newList(app *cli.App) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if len(projects) == 0 {
+				_, err := fmt.Fprintln(app.Out, "No projects.")
+				return err
+			}
 			// The columns are as wide as their longest entry, with two spaces between them.
 			table := tabwriter.NewWriter(app.Out, 0, 0, 2, ' ', 0)
 			for _, p := range projects {
