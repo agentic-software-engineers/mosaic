@@ -61,7 +61,7 @@ func TestEnsureBuildsAMissingImageFromTheFilesInTheProgram(t *testing.T) {
 	docker.On(build, func(_ context.Context, c command.Command) error {
 		folder = c.Args[len(c.Args)-1]
 		// What Docker finds in the folder while it builds.
-		for _, file := range []string{"Dockerfile", "mosaic", "stack.json", "compose.yaml"} {
+		for _, file := range []string{"Dockerfile", "mosaic", "stack.json", "compose.yaml", "proxy/tinyproxy.conf", "proxy/allowed"} {
 			if info, err := os.Stat(filepath.Join(folder, file)); err == nil && info.Mode().IsRegular() {
 				found = append(found, file)
 			}
@@ -77,7 +77,7 @@ func TestEnsureBuildsAMissingImageFromTheFilesInTheProgram(t *testing.T) {
 	if calls := []string{inspect + " --format {{.Id}} " + want, build + " --tag " + want + " " + folder}; !reflect.DeepEqual(docker.Calls, calls) {
 		t.Errorf("the commands were %v, want %v", docker.Calls, calls)
 	}
-	if len(found) != 4 {
+	if len(found) != 6 {
 		t.Errorf("while Docker built, the folder held %v, want all files of the stack", found)
 	}
 	if _, err := os.Stat(folder); !os.IsNotExist(err) {

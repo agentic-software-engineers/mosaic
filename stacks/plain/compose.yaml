@@ -1,24 +1,74 @@
 # The services of a project of the stack plain.
 #
-# The program mosaic copies this file beside the code of a project, next to .env with the image of
-# the stack, and starts the services from there:
+# The program mosaic copies this file beside the code of a project, next to .env with the image of the stack, and
+# starts the services from there:
 #
-#   <project>/repo/                 the code of the project
+#   <project>/repo/                 the code of the project, as Git cloned it
 #   <project>/stack/compose.yaml    this file
 #   <project>/stack/.env            MOSAIC_IMAGE
 #
 #   docker compose --project-directory repo --env-file stack/.env --file stack/compose.yaml up
 #
-# No service publishes a port on the machine: the services reach each other in their own network.
+# Nothing of the machine is mounted into a container: the program hands the code in and fetches the commits. No
+# service publishes a port on the machine.
 
 services:
+    # The container the coding agent works in.
     app:
         image: ${MOSAIC_IMAGE:?set by the program mosaic in stack/.env}
-        # For now the container only waits, so that commands can run in it.
+        # The container only waits: the program mosaic runs every command in it.
         command: ["sleep", "infinity"]
         # Hands signals on to the command, so the container stops at once.
         init: true
         working_dir: /workspace
+        environment:
+            # The sign-in of the coding agent. A name without a value takes the value it has on the machine.
+            CLAUDE_CODE_OAUTH_TOKEN:
+            ANTHROPIC_API_KEY:
+            # The only way into the network is the proxy, and Claude Code asks for nothing but its model.
+            HTTPS_PROXY: http://proxy:8888
+            CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
+            # The home folder is the place for temporary files: Claude Code keeps its own files there.
+            HOME: /tmp
+        # Nothing of the image can be changed. Two places take writing, and both are gone with the container.
+        read_only: true
         volumes:
-            # The code of the project. The path counts from the project directory, which is repo/.
-            - .:/workspace
+            # The code of the project, on the disk. It belongs to the user agent, as the folder in the image does.
+            - /workspace
+        tmpfs:
+            # Temporary files, in the memory.
+            - /tmp
+        networks:
+            - inside
+        depends_on:
+            - proxy
+        mem_limit: 1g
+        cpus: 1
+        pids_limit: 256
+        # No special rights, and no program gets more rights than the user agent has.
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+
+    # The way out of the network: it lets through what proxy/allowed lists.
+    proxy:
+        image: ${MOSAIC_IMAGE}
+        command: ["tinyproxy", "-d", "-c", "/etc/mosaic/proxy/tinyproxy.conf"]
+        init: true
+        read_only: true
+        networks:
+            - inside
+            - outside
+        pids_limit: 256
+        cap_drop:
+            - ALL
+        security_opt:
+            - no-new-privileges:true
+
+networks:
+    # The network of the containers. It has no way out.
+    inside:
+        internal: true
+    # The network with a way out. Only the proxy is in it.
+    outside: {}
