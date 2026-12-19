@@ -1,7 +1,10 @@
 // Package folder is the project folder of one piece of work: the code from Git, the files of the stack beside
 // it, the services in containers. And it takes all of it away again.
 //
-//	work/<name>/repo/                 the code of the project, the only folder a container sees
+// No folder of the machine is mounted into a container. The code goes into the app container as a bundle of Git,
+// one file that holds commits and nothing else, and the commits of the agent come back the same way.
+//
+//	work/<name>/repo/                 the code of the project, as Git cloned it: no container sees it
 //	work/<name>/stack/compose.yaml    the services of the stack
 //	work/<name>/stack/.env            the image they start from and the name for the commits of the agent
 //
@@ -13,6 +16,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -43,7 +47,12 @@ const (
 	stackDir    = "stack"
 	composeFile = "compose.yaml"
 	valuesFile  = ".env"
+	// inBundle is the bundle that carries the code into the app container.
+	inBundle = "in.bundle"
 )
+
+// handed is the folder in the app container that takes what the program hands in. It lies in the memory.
+const handed = "/tmp/mosaic"
 
 // Folder is the project folder of one piece of work.
 type Folder struct {
@@ -176,9 +185,47 @@ func (f Folder) writeStack() error {
 	return os.WriteFile(filepath.Join(dir, valuesFile), []byte(values), 0o600)
 }
 
+// HandIn brings the code into the app container, on the branch of the issue. Git packs the branch into a bundle,
+// the bundle goes into the container, and Git in the container clones from it into /workspace: so the code there
+// belongs to the user of the container.
+func (f Folder) HandIn(ctx context.Context, branch string) error {
+	if err := issue.CheckBranch(branch); err != nil {
+		return err
+	}
+	bundle := filepath.Join(f.Path, stackDir, inBundle)
+	pack := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"bundle", "create", "--quiet", bundle, branch}}
+	if err := f.Runner.Run(ctx, pack); err != nil {
+		return err
+	}
+	packed, err := os.Open(bundle)
+	if err != nil {
+		return err
+	}
+	defer packed.Close()
+	if err := f.put(ctx, inBundle, packed); err != nil {
+		return err
+	}
+	// The bundle is deleted once it is cloned: it lies in the memory of the container.
+	clone := `git clone --quiet --branch "$1" ` + handed + "/" + inBundle + ` /workspace && rm ` + handed + "/" + inBundle
+	return f.Runner.Run(ctx, f.exec("sh", "-c", clone, "sh", branch))
+}
+
+// put writes a file into the app container: what the reader holds, under the given name in the folder for what is
+// handed in. The name is given to the shell as a value, never as a part of its script.
+func (f Folder) put(ctx context.Context, name string, content io.Reader) error {
+	write := f.exec("sh", "-c", `mkdir -p `+handed+` && cat > "`+handed+`/$1"`, "sh", name)
+	write.In = content
+	return f.Runner.Run(ctx, write)
+}
+
+// exec is a command that runs in the app container, as the user of the image.
+func (f Folder) exec(args ...string) command.Command {
+	return f.compose(append([]string{"exec", "--no-TTY", "app"}, args...)...)
+}
+
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
 func (f Folder) Check(ctx context.Context) error {
-	return f.Runner.Run(ctx, f.compose("exec", "--no-TTY", "app", "mosaic", "check"))
+	return f.Runner.Run(ctx, f.exec("mosaic", "check"))
 }
 
 // Remove stops the containers of the folder, drops their data and deletes the folder. It finds the containers by

@@ -2,7 +2,9 @@ package run
 
 import (
 	"bytes"
+	"context"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 
@@ -28,10 +30,14 @@ func held(t *testing.T) *store.Store {
 	return s
 }
 
-// signedIn is a stand-in for the programs of the machine whose Git host names the account of its sign-in.
+// signedIn is a stand-in for the programs of the machine whose Git host names the account of its sign-in and
+// whose Git writes the bundles it packs.
 func signedIn() *commandtest.Fake {
 	machine := &commandtest.Fake{}
 	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
+		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
+	})
 	return machine
 }
 

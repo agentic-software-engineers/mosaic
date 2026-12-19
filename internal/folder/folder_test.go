@@ -3,11 +3,13 @@ package folder_test
 import (
 	"context"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
@@ -312,6 +314,76 @@ func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
 
 	if !errors.Is(err, stack.ErrNoStack) || len(machine.Calls) != 0 {
 		t.Errorf("Start = %v after the commands %q, want %v and no command", err, machine.Calls, stack.ErrNoStack)
+	}
+}
+
+// packing lets the stand-in for Git write a bundle of the given content, as git bundle create does.
+func packing(machine *commandtest.Fake, content string) {
+	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
+		if err := os.MkdirAll(filepath.Dir(c.Args[3]), 0o750); err != nil {
+			return err
+		}
+		return os.WriteFile(c.Args[3], []byte(content), 0o600)
+	})
+}
+
+func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
+	f, machine, _ := open(t)
+	packing(machine, "the commits of the branch")
+	received := ""
+	machine.On(compose(f)+" exec --no-TTY app sh -c mkdir", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		received = string(content)
+		return err
+	})
+
+	err := f.HandIn(t.Context(), "feat/notes")
+
+	want := []string{
+		"git bundle create --quiet " + filepath.Join(f.Path, "stack", "in.bundle") + " feat/notes",
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p /tmp/mosaic && cat > "/tmp/mosaic/$1" sh in.bundle`,
+		compose(f) + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
+	}
+	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
+		t.Fatalf("HandIn = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))
+	}
+	if received != "the commits of the branch" {
+		t.Errorf("the container received %q, want the bundle Git packed", received)
+	}
+	// Git packs in the repo, the two other commands run from the project folder.
+	if packed, written := machine.Commands[0], machine.Commands[1]; packed.Dir != f.Repo() || written.Dir != f.Path {
+		t.Errorf("the commands ran in %q and %q, want the repo and the project folder", packed.Dir, written.Dir)
+	}
+}
+
+func TestHandInEndsAtTheCommandThatFails(t *testing.T) {
+	cases := []struct {
+		name, fails string
+		ran         int
+	}{
+		{"the packing", "git bundle create", 1},
+		{"the writing into the container", "docker compose", 2},
+	}
+	for _, c := range cases {
+		f, machine, _ := open(t)
+		packing(machine, "the commits of the branch")
+		machine.On(c.fails, commandtest.Fail(7))
+
+		err := f.HandIn(t.Context(), "feat/notes")
+
+		if command.Code(err) != 7 || len(machine.Calls) != c.ran {
+			t.Errorf("%s: HandIn = %v after %d commands, want the exit code 7 after %d", c.name, err, len(machine.Calls), c.ran)
+		}
+	}
+}
+
+func TestHandInRefusesABranchOfAnotherForm(t *testing.T) {
+	f, machine, _ := open(t)
+
+	err := f.HandIn(t.Context(), "$(reboot)")
+
+	if !errors.Is(err, issue.ErrBranch) || len(machine.Calls) != 0 {
+		t.Errorf("HandIn = %v after the commands %q, want %v and no command", err, machine.Calls, issue.ErrBranch)
 	}
 }
 

@@ -115,6 +115,7 @@ func (f Flow) open(opened *folder.Folder, built issue.Issue) []step {
 			return f.say("    The repo has no such branch: it is new.")
 		}},
 		{"Start the services", func(ctx context.Context) error { return opened.Start(ctx) }},
+		{"Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }},
 		{"Check the services", opened.Check},
 	}
 }

@@ -80,6 +80,10 @@ func newBench(t *testing.T) *bench {
 		t.Fatalf("issue.Add = %v", err)
 	}
 	machine.On(account, commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	// Git writes the bundle it packs.
+	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
+		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
+	})
 	// Git makes the folder it clones into.
 	machine.On(clone, func(_ context.Context, c command.Command) error {
 		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
@@ -114,6 +118,9 @@ func (b *bench) commands() []string {
 		"git rev-parse --verify --quiet refs/remotes/origin/feat/notes",
 		"git switch --quiet feat/notes",
 		compose + " up --detach --wait --wait-timeout 120",
+		"git bundle create --quiet " + filepath.Join(b.path, "stack", "in.bundle") + " feat/notes",
+		compose + ` exec --no-TTY app sh -c mkdir -p /tmp/mosaic && cat > "/tmp/mosaic/$1" sh in.bundle`,
+		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
 		remove,
 	}
@@ -159,6 +166,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Clone the repo\n" +
 		"Take the branch feat/notes\n" +
 		"Start the services\n" +
+		"Hand the code to the container\n" +
 		"Check the services\n" +
 		"Remove the project folder\n" +
 		"✓ The run of issue 001 of shop is done\n"
@@ -242,7 +250,10 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		{"the look for the branch", known, "Take the branch feat/notes", 6},
 		{"the switch to the branch", "git switch", "Take the branch feat/notes", 7},
 		{"the start of the services", "COMPOSE up", "Start the services", 8},
-		{"the check of the services", "COMPOSE exec", "Check the services", 9},
+		{"the packing of the code", "git bundle create", "Hand the code to the container", 9},
+		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 10},
+		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c git clone", "Hand the code to the container", 11},
+		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 12},
 	}
 	for _, c := range cases {
 		b := newBench(t)
