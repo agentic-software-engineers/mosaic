@@ -14,7 +14,7 @@ import (
 func New(app *cli.App) *cobra.Command {
 	return &cobra.Command{
 		Use:     "run <project> <issue>",
-		Short:   "Let the coding agent work on an issue of a project, in a container of its own",
+		Short:   "Build an issue of a project, from the clone of its repo to the pull request",
 		Example: "  mosaic run shop 001",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {

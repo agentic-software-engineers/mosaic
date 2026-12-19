@@ -6,6 +6,7 @@ import (
 	"maps"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/command"
@@ -30,10 +31,11 @@ type job struct {
 	pullRequest string
 }
 
-// Run opens a project on the machine for one of its issues, from the clone to its running services, lets the
-// coding agent work on the issue in the container, and takes everything away again. A repo that cannot be reached
-// or a stack that does not start fails the step that needs it, and what the failed program said is in the log of
-// the run.
+// Run builds one issue of a project, from the clone of the repo to the pull request: it opens the project on the
+// machine, lets the coding agent work on the issue in a container, hands the commits of the agent in, and takes
+// everything away again. Nothing is asked beforehand: a repo that cannot be reached, a stack that does not start
+// or an agent that commits nothing fails the step that needs it, and what the failed program said is in the log
+// of the run.
 func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
@@ -84,6 +86,17 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
+	// From here on the run is written down, and the issue says that it is being built. How the run ended is
+	// written down whatever happens.
+	record, err := run.Add(f.Store, p.Name, built.Number)
+	if err != nil {
+		return err
+	}
+	work.issue.State = issue.StateBuilding
+	if err := issue.Save(f.Store, p.Name, work.issue); err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, f.conclude(p.Name, &work, record, err)) }()
 
 	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, describe(p), log.Name()); err != nil {
 		return err
@@ -103,6 +116,36 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 		return err
 	}
 	return f.say("✓ The run of issue %s of %s is done", built.Number, p.Name)
+}
+
+// conclude writes down how a run ended, in the run and in its issue. A run that went through is done and leaves
+// its issue built, with the pull request. Every other run is broken and leaves its issue stuck, with the reason in
+// one line.
+func (f Flow) conclude(projectName string, work *job, record run.Run, failed error) error {
+	record.Ended = time.Now().UTC().Truncate(time.Second)
+	record.Branch = work.issue.Branch
+	record.PullRequest = work.pullRequest
+	record.Result = run.ResultDone
+	work.issue.State = issue.StateBuilt
+	work.issue.PullRequest = work.pullRequest
+	if failed != nil {
+		record.Result = run.ResultBroken
+		record.Reason = oneLine(failed.Error(), 500)
+		work.issue.State = issue.StateStuck
+	}
+	return errors.Join(
+		run.Save(f.Store, projectName, work.issue.Number, record),
+		issue.Save(f.Store, projectName, work.issue),
+	)
+}
+
+// oneLine is the first line of a text, cut to the given count of characters.
+func oneLine(text string, limit int) string {
+	line, _, _ := strings.Cut(strings.ReplaceAll(text, "\r", ""), "\n")
+	if characters := []rune(line); len(characters) > limit {
+		line = string(characters[:limit])
+	}
+	return line
 }
 
 // ready are the steps that make the machine ready for a project folder. They make no folder themselves. The steps

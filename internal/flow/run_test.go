@@ -370,6 +370,60 @@ func TestRunHandsTheCertificatesTheMachineNamesToTheAgent(t *testing.T) {
 	}
 }
 
+func TestRunWritesDownThatItIsDoneAndLeavesTheIssueBuilt(t *testing.T) {
+	b := newBench(t)
+	during := issue.State("")
+	b.machine.On(clone, func(_ context.Context, c command.Command) error {
+		going, _ := issue.Read(b.store, "shop", "001")
+		during = going.State
+		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	record, read := run.Read(b.store, "shop", "001", 1)
+	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || record.Ended.Before(record.Started) ||
+		record.Branch != "feat/notes" || record.PullRequest != "https://example.com/team/shop/pull/7" {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it done with its branch and its pull request", err, record, read)
+	}
+	built, _ := issue.Read(b.store, "shop", "001")
+	if during != issue.StateBuilding || built.State != issue.StateBuilt || built.PullRequest != "https://example.com/team/shop/pull/7" {
+		t.Errorf("the issue was %q during the run and is %+v after it, want it building and then built with its pull request", during, built)
+	}
+}
+
+func TestRunWritesDownWhyItBrokeAndLeavesTheIssueStuck(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(clone, commandtest.Fail(128))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	record, read := run.Read(b.store, "shop", "001", 1)
+	if err == nil || read != nil || record.Result != run.ResultBroken || !strings.HasPrefix(record.Reason, "Clone the repo: git ") ||
+		!strings.HasSuffix(record.Reason, " ended with exit code 128") || record.Ended.IsZero() || record.PullRequest != "" {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it broken with the failed step as its reason", err, record, read)
+	}
+	if stuck, _ := issue.Read(b.store, "shop", "001"); stuck.State != issue.StateStuck || stuck.PullRequest != "" {
+		t.Errorf("the issue is %+v, want it stuck without a pull request", stuck)
+	}
+}
+
+func TestASecondRunOfAnIssueGetsTheNextNumberAndAddsToItsPullRequest(t *testing.T) {
+	b := newBench(t)
+	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	b.out.Reset()
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	runs, list := run.List(b.store, "shop", "001")
+	said := "Open the pull request\n    It is open already: https://example.com/team/shop/pull/7\n"
+	if err != nil || list != nil || len(runs) != 2 || runs[1].Number != 2 || !strings.Contains(b.out.String(), said) {
+		t.Errorf("Run = %v with the runs %+v, %v, and said\n%s\nwant a second run that names the pull request of the first", err, runs, list, b.out.String())
+	}
+}
+
 func TestRunOpensNoSecondPullRequestForAnIssueThatHasOne(t *testing.T) {
 	b := newBench(t)
 	had, err := issue.Read(b.store, "shop", "001")
@@ -473,9 +527,12 @@ func TestRunRefusesWhatCannotBeRunBeforeItTouchesAnything(t *testing.T) {
 
 		_, logs := os.Stat(filepath.Join(b.root, "logs"))
 		_, work := os.Stat(b.work)
-		if !errors.Is(err, c.want) || len(b.machine.Calls) != 0 || b.out.Len() != 0 || !os.IsNotExist(logs) || !os.IsNotExist(work) {
-			t.Errorf("%s: Run = %v after the commands %q, said %q, logs: %v, work: %v, want %v and nothing done, said, logged or locked",
-				c.name, err, b.machine.Calls, b.out.String(), logs, work, c.want)
+		runs, _ := run.List(b.store, "shop", "001")
+		entered, _ := issue.Read(b.store, "shop", "001")
+		if !errors.Is(err, c.want) || len(b.machine.Calls) != 0 || b.out.Len() != 0 || !os.IsNotExist(logs) || !os.IsNotExist(work) ||
+			len(runs) != 0 || entered.State != issue.StateEntered {
+			t.Errorf("%s: Run = %v after the commands %q, said %q, logs: %v, work: %v, runs: %d, the issue %q, want %v and nothing done, said, logged, locked or written down",
+				c.name, err, b.machine.Calls, b.out.String(), logs, work, len(runs), entered.State, c.want)
 		}
 	}
 }
