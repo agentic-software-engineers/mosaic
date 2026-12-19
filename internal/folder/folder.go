@@ -372,18 +372,7 @@ func (f Folder) Remove(ctx context.Context) error {
 	if err := f.Runner.Run(ctx, down); err != nil {
 		return err
 	}
-	if os.RemoveAll(f.Path) == nil {
-		return nil
-	}
-	// What a container wrote as another user, only a container can delete.
-	sweep := command.Command{
-		Dir:  parent,
-		Name: "docker",
-		Args: []string{"run", "--rm", "--volume", parent + ":/work", f.Image, "rm", "-rf", "/work/" + filepath.Base(f.Path)},
-	}
-	if err := f.Runner.Run(ctx, sweep); err != nil {
-		return err
-	}
+	// No container writes into the folder: Mosaic made every file in it and deletes them itself.
 	return os.RemoveAll(f.Path)
 }
 

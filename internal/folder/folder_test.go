@@ -703,8 +703,8 @@ const (
 	writable os.FileMode = 0o700
 )
 
-// locked puts a file into the folder that the user of the test cannot delete, as a container leaves it that
-// wrote with another user. The test puts the rights back at its end.
+// locked puts a file into the folder that the user of the test cannot delete. The test puts the rights back at
+// its end.
 func locked(t *testing.T, f folder.Folder) string {
 	t.Helper()
 	inner := filepath.Join(f.Repo(), "vendor")
@@ -721,42 +721,11 @@ func locked(t *testing.T, f folder.Folder) string {
 	return inner
 }
 
-func TestRemoveLetsAContainerDeleteWhatAContainerWrote(t *testing.T) {
+func TestRemoveSaysWhenTheFolderCannotBeDeletedAndStartsNoContainerForIt(t *testing.T) {
 	if os.Geteuid() == 0 {
 		t.Skip("root deletes every file itself")
 	}
-	f, machine, root := open(t)
-	inner := locked(t, f)
-	machine.On("docker run", func(context.Context, command.Command) error {
-		if err := os.Chmod(inner, writable); err != nil {
-			return err
-		}
-		return os.RemoveAll(f.Path)
-	})
-
-	err := f.Remove(t.Context())
-
-	if err != nil {
-		t.Fatalf("Remove = %v", err)
-	}
-	work := filepath.Join(root, "work")
-	want := []string{
-		"docker compose --project-name " + f.Name + " down --volumes --remove-orphans",
-		"docker run --rm --volume " + work + ":/work " + stackImage + " rm -rf /work/shop",
-	}
-	if !reflect.DeepEqual(machine.Calls, want) {
-		t.Errorf("the commands were %q, want %q", machine.Calls, want)
-	}
-	if _, err := os.Stat(f.Path); !os.IsNotExist(err) {
-		t.Errorf("the folder gives %v, want it removed", err)
-	}
-}
-
-func TestRemoveSaysWhenTheFolderCannotBeDeleted(t *testing.T) {
-	if os.Geteuid() == 0 {
-		t.Skip("root deletes every file itself")
-	}
-	f, _, _ := open(t)
+	f, machine, _ := open(t)
 	locked(t, f)
 
 	err := f.Remove(t.Context())
@@ -764,4 +733,6 @@ func TestRemoveSaysWhenTheFolderCannotBeDeleted(t *testing.T) {
 	if _, stat := os.Stat(f.Path); err == nil || stat != nil {
 		t.Errorf("Remove = %v and the folder gives %v, want an error and the folder still there", err, stat)
 	}
+	// No folder of the machine is ever mounted into a container, not for deleting either.
+	only(t, machine, "docker compose --project-name "+f.Name+" down --volumes --remove-orphans")
 }
