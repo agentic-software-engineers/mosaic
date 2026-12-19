@@ -9,17 +9,21 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-// held is a store that holds the project shop.
+// held is a store that holds the project shop with the issue 001.
 func held(t *testing.T) *store.Store {
 	t.Helper()
 	s := store.Open(t.TempDir())
 	shop := project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}
 	if err := project.Add(s, shop); err != nil {
 		t.Fatalf("project.Add = %v", err)
+	}
+	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
 	}
 	return s
 }
@@ -39,9 +43,9 @@ func call(machine *commandtest.Fake, s *store.Store, args ...string) (string, er
 func TestRunOpensTheProjectOnTheMachineAndTakesItAway(t *testing.T) {
 	machine := &commandtest.Fake{}
 
-	out, err := call(machine, held(t), "shop")
+	out, err := call(machine, held(t), "shop", "001")
 
-	if err != nil || !strings.HasPrefix(out, "Running shop (plain)\n") || !strings.HasSuffix(out, "\n✓ The run of shop is done\n") {
+	if err != nil || !strings.HasPrefix(out, "Running issue 001 of shop (plain)\n") || !strings.HasSuffix(out, "\n✓ The run of issue 001 of shop is done\n") {
 		t.Fatalf("mosaic run = %q, %v, want the run said from its start to its end", out, err)
 	}
 	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
@@ -54,31 +58,42 @@ func TestRunNamesTheStepThatFailed(t *testing.T) {
 	machine := &commandtest.Fake{}
 	machine.On("git", commandtest.Fail(128))
 
-	out, err := call(machine, held(t), "shop")
+	out, err := call(machine, held(t), "shop", "001")
 
 	if command.Code(err) != 128 || !strings.HasPrefix(err.Error(), "Clone the repo: ") || strings.Contains(out, "✓") {
 		t.Errorf("mosaic run = %q, %v, want the clone named with the exit code 128 and no success said", out, err)
 	}
 }
 
-func TestRunRefusesAProjectMosaicDoesNotHold(t *testing.T) {
-	machine := &commandtest.Fake{}
+func TestRunRefusesAProjectOrAnIssueMosaicDoesNotHold(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want error
+	}{
+		{"a project Mosaic does not hold", []string{"blog", "001"}, project.ErrNoProject},
+		{"an issue the project does not hold", []string{"shop", "007"}, issue.ErrNoIssue},
+	}
+	for _, c := range cases {
+		machine := &commandtest.Fake{}
 
-	out, err := call(machine, held(t), "blog")
+		out, err := call(machine, held(t), c.args...)
 
-	if !errors.Is(err, project.ErrNoProject) || out != "" || len(machine.Calls) != 0 {
-		t.Errorf("mosaic run = %q, %v after the commands %q, want %v and nothing done", out, err, machine.Calls, project.ErrNoProject)
+		if !errors.Is(err, c.want) || out != "" || len(machine.Calls) != 0 {
+			t.Errorf("%s: mosaic run = %q, %v after the commands %q, want %v and nothing done", c.name, out, err, machine.Calls, c.want)
+		}
 	}
 }
 
-func TestRunNeedsExactlyOneProject(t *testing.T) {
+func TestRunNeedsAProjectAndAnIssue(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"no project", nil, "accepts 1 arg(s), received 0"},
-		{"two projects", []string{"shop", "blog"}, "accepts 1 arg(s), received 2"},
+		{"nothing", nil, "accepts 2 arg(s), received 0"},
+		{"no issue", []string{"shop"}, "accepts 2 arg(s), received 1"},
+		{"two issues", []string{"shop", "001", "002"}, "accepts 2 arg(s), received 3"},
 	}
 	for _, c := range cases {
 		machine := &commandtest.Fake{}

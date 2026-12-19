@@ -13,13 +13,13 @@ import (
 // New is the command mosaic run.
 func New(app *cli.App) *cobra.Command {
 	return &cobra.Command{
-		Use:     "run <project>",
-		Short:   "Open a project on this machine and take it away again",
-		Example: "  mosaic run shop",
-		Args:    cobra.ExactArgs(1),
+		Use:     "run <project> <issue>",
+		Short:   "Open a project on this machine for one of its issues and take it away again",
+		Example: "  mosaic run shop 001",
+		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now}
-			return running.Run(cmd.Context(), args[0])
+			return running.Run(cmd.Context(), args[0], args[1])
 		},
 	}
 }

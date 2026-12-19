@@ -17,6 +17,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -54,8 +55,8 @@ func shop() project.Project {
 	}
 }
 
-// newBench is a bench that holds the project shop. Its machine has the image of the stack, clones into the work
-// folder and finds a commit in the repo.
+// newBench is a bench that holds the project shop with the issue 001. Its machine has the image of the stack,
+// clones into the work folder and finds a commit in the repo.
 func newBench(t *testing.T) *bench {
 	t.Helper()
 	root := t.TempDir()
@@ -72,6 +73,9 @@ func newBench(t *testing.T) *bench {
 	}
 	if err := project.Add(s, shop()); err != nil {
 		t.Fatalf("project.Add = %v", err)
+	}
+	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
 	}
 	// Git makes the folder it clones into.
 	machine.On(clone, func(_ context.Context, c command.Command) error {
@@ -118,7 +122,7 @@ func (b *bench) gone() bool {
 func TestRunOpensTheProjectAndTakesItAway(t *testing.T) {
 	b := newBench(t)
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err != nil {
 		t.Fatalf("Run = %v", err)
@@ -138,17 +142,17 @@ func TestRunOpensTheProjectAndTakesItAway(t *testing.T) {
 func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 	b := newBench(t)
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
-	want := "Running shop (plain, kit react)\n" +
-		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-run.log") + "\n" +
+	want := "Running issue 001 of shop (plain, kit react)\n" +
+		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log") + "\n" +
 		"Prepare the image of plain\n" +
 		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
 		"Start the services\n" +
 		"Check the services\n" +
 		"Remove the project folder\n" +
-		"✓ The run of shop is done\n"
+		"✓ The run of issue 001 of shop is done\n"
 	if err != nil || b.out.String() != want {
 		t.Errorf("Run = %v and said\n%s\nwant\n%s", err, b.out.String(), want)
 	}
@@ -158,11 +162,11 @@ func TestRunWritesEveryCommandIntoTheLogOfThisRun(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(b.compose()+" exec", commandtest.Print("✓ The environment of plain is ready.\n"))
 
-	if err := b.flow.Run(t.Context(), "shop"); err != nil {
+	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
 
-	log, err := os.ReadFile(filepath.Join(b.root, "logs", "20261210-081530-shop-run.log"))
+	log, err := os.ReadFile(filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log"))
 	if err != nil {
 		t.Fatalf("the log gives %v", err)
 	}
@@ -180,7 +184,7 @@ func TestRunBuildsTheImageThatIsMissingAndSaysSo(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(inspect, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err != nil {
 		t.Fatalf("Run = %v", err)
@@ -197,7 +201,7 @@ func TestRunSaysThatARepoIsEmptyAndGoesOn(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(head, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	said := "Clone the repo\n    The repo is empty.\nStart the services\n"
 	if err != nil || !strings.Contains(b.out.String(), said) {
@@ -222,7 +226,7 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		b := newBench(t)
 		b.machine.On(strings.Replace(c.fails, "COMPOSE", b.compose(), 1), commandtest.Fail(42))
 
-		err := b.flow.Run(t.Context(), "shop")
+		err := b.flow.Run(t.Context(), "shop", "001")
 
 		if err == nil || !strings.HasPrefix(err.Error(), c.step+": ") || command.Code(err) != 42 {
 			t.Errorf("%s: Run = %v, want the step %q named with the exit code 42", c.name, err, c.step)
@@ -244,7 +248,7 @@ func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 	b.machine.On(inspect, commandtest.Fail(1))
 	b.machine.On(build, commandtest.Fail(1))
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 2 {
 		t.Errorf("Run = %v after %d commands, want the failed build named after 2 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
@@ -267,7 +271,7 @@ func TestRunRemovesTheFolderAlsoWhenItIsStopped(t *testing.T) {
 		return ctx.Err()
 	})
 
-	err := b.flow.Run(ctx, "shop")
+	err := b.flow.Run(ctx, "shop", "001")
 
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run = %v, want the stop handed back", err)
@@ -289,7 +293,7 @@ func TestRunFailsWhenTheFolderCouldNotBeRemoved(t *testing.T) {
 		return nil
 	})
 
-	err := b.flow.Run(t.Context(), "shop")
+	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Remove the project folder: ") || strings.Contains(b.out.String(), "✓") {
 		t.Errorf("Run = %v and said\n%s\nwant the removal named and no success said", err, b.out.String())
@@ -298,16 +302,18 @@ func TestRunFailsWhenTheFolderCouldNotBeRemoved(t *testing.T) {
 
 func TestRunRefusesWhatCannotBeRunBeforeItTouchesAnything(t *testing.T) {
 	cases := []struct {
-		name, project string
-		want          error
+		name, project, issue string
+		want                 error
 	}{
-		{"a name that cannot name a folder", "../shop", project.ErrName},
-		{"a project Mosaic does not hold", "blog", project.ErrNoProject},
+		{"a name that cannot name a folder", "../shop", "001", project.ErrName},
+		{"a project Mosaic does not hold", "blog", "001", project.ErrNoProject},
+		{"an issue the project does not hold", "shop", "007", issue.ErrNoIssue},
+		{"an issue number that is none", "shop", "../001", issue.ErrNumber},
 	}
 	for _, c := range cases {
 		b := newBench(t)
 
-		err := b.flow.Run(t.Context(), c.project)
+		err := b.flow.Run(t.Context(), c.project, c.issue)
 
 		_, logs := os.Stat(filepath.Join(b.root, "logs"))
 		_, work := os.Stat(b.work)
@@ -325,11 +331,11 @@ func TestRunRefusesAProjectThatIsBeingWorkedOn(t *testing.T) {
 		t.Fatalf("Lock = %v", err)
 	}
 
-	busy := b.flow.Run(t.Context(), "shop")
+	busy := b.flow.Run(t.Context(), "shop", "001")
 	if err := unlock(); err != nil {
 		t.Fatalf("unlock = %v", err)
 	}
-	free := b.flow.Run(t.Context(), "shop")
+	free := b.flow.Run(t.Context(), "shop", "001")
 
 	if !errors.Is(busy, run.ErrBusy) || free != nil {
 		t.Errorf("Run = %v while the project is taken and %v once it is free, want %v and no error", busy, free, run.ErrBusy)
@@ -339,7 +345,7 @@ func TestRunRefusesAProjectThatIsBeingWorkedOn(t *testing.T) {
 func TestRunGivesTheProjectFreeAgainAfterAFailure(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(clone, commandtest.Fail(128))
-	if err := b.flow.Run(t.Context(), "shop"); err == nil {
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
 		t.Fatal("Run = no error, want the clone to fail")
 	}
 

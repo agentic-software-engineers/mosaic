@@ -10,16 +10,25 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
+	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 )
 
-// Run opens a project on the machine, from the clone to its running services, and takes it away again. Nothing is
-// asked beforehand: a repo that cannot be reached or a stack that does not start fails the step that needs it,
-// and what the failed program said is in the log of the run.
-func (f Flow) Run(ctx context.Context, projectName string) (err error) {
+// Run opens a project on the machine for one of its issues, from the clone to its running services, and takes it
+// away again. Nothing is asked beforehand: a repo that cannot be reached or a stack that does not start fails the
+// step that needs it, and what the failed program said is in the log of the run.
+func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
+		return err
+	}
+	built, err := issue.Read(f.Store, p.Name, issueNumber)
+	if err != nil {
+		return err
+	}
+	// The file of the issue may have been changed by hand or by an agent since it was entered.
+	if err := built.Check(); err != nil {
 		return err
 	}
 	stackImage, err := image.Name(p.Stack)
@@ -31,7 +40,7 @@ func (f Flow) Run(ctx context.Context, projectName string) (err error) {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	log, err := f.openLog(p.Name, "run")
+	log, err := f.openLog(p.Name, built.Number+"-run")
 	if err != nil {
 		return err
 	}
@@ -41,7 +50,7 @@ func (f Flow) Run(ctx context.Context, projectName string) (err error) {
 		return err
 	}
 
-	if err := f.say("Running %s (%s)\n    log: %s", p.Name, describe(p), log.Name()); err != nil {
+	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, describe(p), log.Name()); err != nil {
 		return err
 	}
 	if err := f.walk(ctx, f.ready(opened)...); err != nil {
@@ -58,7 +67,7 @@ func (f Flow) Run(ctx context.Context, projectName string) (err error) {
 	if err != nil {
 		return err
 	}
-	return f.say("✓ The run of %s is done", p.Name)
+	return f.say("✓ The run of issue %s of %s is done", built.Number, p.Name)
 }
 
 // ready are the steps that make the machine ready for a project folder. They make no folder themselves.

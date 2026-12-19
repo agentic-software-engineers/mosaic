@@ -65,7 +65,11 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 		t.Fatalf("mosaic project add = the code %d and the error %q, want the project added", added, stderr.String())
 	}
 
-	code := run([]string{"run", "shop"}, &stdout, &stderr, machine)
+	if entered := run([]string{"issue", "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"}, &stdout, &stderr, machine); entered != 0 {
+		t.Fatalf("mosaic issue add = the code %d and the error %q, want the issue entered", entered, stderr.String())
+	}
+
+	code := run([]string{"run", "shop", "001"}, &stdout, &stderr, machine)
 
 	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
 	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
