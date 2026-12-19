@@ -3,12 +3,12 @@ package project
 import (
 	"bytes"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
-	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
@@ -51,8 +51,8 @@ func TestAddTakesAProject(t *testing.T) {
 		Agent: "claude",
 	}
 	got, read := project.Read(s, "shop")
-	if err != nil || !strings.HasPrefix(out, "Adding shop (plain)\n") || !strings.HasSuffix(out, "\n✓ shop is added\n") {
-		t.Errorf("project add = %q, %v, want the adding said from its start to its end", out, err)
+	if want := "✓ shop is added\n"; err != nil || out != want {
+		t.Errorf("project add = %q, %v, want %q", out, err, want)
 	}
 	if read != nil || !reflect.DeepEqual(got, want) {
 		t.Errorf("Read = %+v, %v, want %+v", got, read, want)
@@ -112,34 +112,20 @@ func TestAddNeedsItsNameItsRepoItsHostItsStackAndItsAgent(t *testing.T) {
 	}
 }
 
-func TestAddOpensTheProjectOnTheMachineBeforeItSavesIt(t *testing.T) {
-	s := store.Open(t.TempDir())
+func TestAddStartsNoProgramAndMakesNoFolderOfWork(t *testing.T) {
+	root := t.TempDir()
 	machine := &commandtest.Fake{}
 
-	_, err := callOn(machine, s, shop()...)
+	_, err := callOn(machine, store.Open(root), shop()...)
 
-	if err != nil || len(machine.Calls) == 0 {
-		t.Fatalf("project add = %v after the commands %q, want the project opened on the machine", err, machine.Calls)
+	// The repo is not asked for and nothing is opened: what is wrong with a project shows in its first run.
+	if err != nil || len(machine.Calls) != 0 {
+		t.Errorf("project add = %v after the commands %q, want no program started", err, machine.Calls)
 	}
-	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
-	if !strings.HasPrefix(first, "docker image inspect ") || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
-		t.Errorf("the commands went from %q to %q, want them from the question for the image to the removal of the folder", first, last)
-	}
-}
-
-func TestAddSavesNoProjectThatCouldNotBeOpened(t *testing.T) {
-	s := store.Open(t.TempDir())
-	machine := &commandtest.Fake{}
-	machine.On("git", commandtest.Fail(128))
-
-	out, err := callOn(machine, s, shop()...)
-
-	_, held := project.Read(s, "shop")
-	if command.Code(err) != 128 || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !errors.Is(held, project.ErrNoProject) {
-		t.Errorf("project add = %v with the project %v, want the clone named with the exit code 128 and no project saved", err, held)
-	}
-	if strings.Contains(out, "✓") {
-		t.Errorf("project add said %q, want no success said", out)
+	for _, name := range []string{"work", "logs"} {
+		if _, err := os.Stat(filepath.Join(root, name)); !os.IsNotExist(err) {
+			t.Errorf("the folder %s gives %v, want none made", name, err)
+		}
 	}
 }
 
