@@ -1,17 +1,14 @@
 package project
 
 import (
-	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/agentic-software-engineers/mosaic/internal/agent"
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
-	"github.com/agentic-software-engineers/mosaic/internal/flow"
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
@@ -26,11 +23,11 @@ func newAdd(app *cli.App) *cobra.Command {
 	var given []string
 	cmd := &cobra.Command{
 		Use:     "add <name>",
-		Short:   "Take a project into Mosaic: open it once on this machine and save it",
+		Short:   "Take a project into Mosaic",
 		Example: "  mosaic project add shop --repo https://github.com/team/shop.git --host github --stack plain --agent claude",
 		Args:    cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			return add(cmd.Context(), app, project.Project{Name: args[0], Repo: repo, Host: hostName, Stack: stackName, Agent: agentName}, given)
+		RunE: func(_ *cobra.Command, args []string) error {
+			return add(app, project.Project{Name: args[0], Repo: repo, Host: hostName, Stack: stackName, Agent: agentName}, given)
 		},
 	}
 	cmd.Flags().StringVar(&repo, "repo", "", "the https address Git clones the project from")
@@ -45,8 +42,9 @@ func newAdd(app *cli.App) *cobra.Command {
 	return cmd
 }
 
-// add takes a project into Mosaic, with the given options of its stack and the defaults for the others.
-func add(ctx context.Context, app *cli.App, p project.Project, given []string) error {
+// add takes a project into Mosaic, with the given options of its stack and the defaults for the others. The repo
+// is not asked for: whether it can be reached shows in the first run of the project.
+func add(app *cli.App, p project.Project, given []string) error {
 	named, err := options(given)
 	if err != nil {
 		return err
@@ -59,8 +57,11 @@ func add(ctx context.Context, app *cli.App, p project.Project, given []string) e
 	if err != nil {
 		return err
 	}
-	adding := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now}
-	return adding.Add(ctx, p)
+	if err := project.Add(app.Store, p); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(app.Out, "✓ %s is added\n", p.Name)
+	return err
 }
 
 // options makes the list of options out of what --option was given.

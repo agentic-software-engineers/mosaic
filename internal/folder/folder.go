@@ -29,9 +29,6 @@ import (
 // ErrPath is the error for a data folder Docker cannot be given.
 var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon in its path")
 
-// ErrPush is the error for a sign-in at the Git host that may not write to the repo.
-var ErrPush = fault.Unavailable("the sign-in at the Git host may not push to the repo: its token needs the right to write the contents")
-
 // startTimeout is how many seconds the services of a folder get to start.
 const startTimeout = "120"
 
@@ -92,20 +89,6 @@ func (f Folder) Clone(ctx context.Context) error {
 		return err
 	}
 	return f.Runner.Run(ctx, clone)
-}
-
-// CheckPush asks the host of the repo whether its sign-in may push to it. Git goes through a push that
-// transfers nothing: the host answers the question, and the repo stays as it is. It needs a commit in the folder.
-func (f Folder) CheckPush(ctx context.Context) error {
-	probe := f.Host.Git(f.Repo(), "push", "--dry-run", "--quiet", "origin", "HEAD:refs/heads/mosaic-probe")
-	if err := f.Runner.Run(ctx, probe); err != nil {
-		// A stop of Mosaic is no answer of the host.
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		return fmt.Errorf("%w: %w", ErrPush, err)
-	}
-	return nil
 }
 
 // HasCommits reports whether the repo in the folder has a commit. A repo without one is empty.

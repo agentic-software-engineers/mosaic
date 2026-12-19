@@ -61,11 +61,15 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 		return command.Exit{Command: c.String(), Code: 128}
 	})
 
-	code := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, &stdout, &stderr, machine)
+	if added := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, &stdout, &stderr, machine); added != 0 {
+		t.Fatalf("mosaic project add = the code %d and the error %q, want the project added", added, stderr.String())
+	}
+
+	code := run([]string{"run", "shop"}, &stdout, &stderr, machine)
 
 	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
 	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
-		t.Fatalf("mosaic project add = the code %d and the error %q, want 1 and the failed step with two lines below it", code, stderr.String())
+		t.Fatalf("mosaic run = the code %d and the error %q, want 1 and the failed step with two lines below it", code, stderr.String())
 	}
 	if lines[1] != "    remote: Not Found" || lines[2] != "    fatal: repository \\x1b[31mnot found" {
 		t.Errorf("below the error stand %q and %q, want the last lines of git, set in, with the control character made visible", lines[1], lines[2])

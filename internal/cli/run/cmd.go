@@ -1,0 +1,25 @@
+// Package run holds the command mosaic run.
+package run
+
+import (
+	"time"
+
+	"github.com/spf13/cobra"
+
+	"github.com/agentic-software-engineers/mosaic/internal/cli"
+	"github.com/agentic-software-engineers/mosaic/internal/flow"
+)
+
+// New is the command mosaic run.
+func New(app *cli.App) *cobra.Command {
+	return &cobra.Command{
+		Use:     "run <project>",
+		Short:   "Open a project on this machine and take it away again",
+		Example: "  mosaic run shop",
+		Args:    cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now}
+			return running.Run(cmd.Context(), args[0])
+		},
+	}
+}

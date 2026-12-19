@@ -1,0 +1,92 @@
+package run
+
+import (
+	"bytes"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/agentic-software-engineers/mosaic/internal/cli"
+	"github.com/agentic-software-engineers/mosaic/internal/command"
+	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
+	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/store"
+)
+
+// held is a store that holds the project shop.
+func held(t *testing.T) *store.Store {
+	t.Helper()
+	s := store.Open(t.TempDir())
+	shop := project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}
+	if err := project.Add(s, shop); err != nil {
+		t.Fatalf("project.Add = %v", err)
+	}
+	return s
+}
+
+// call runs mosaic run with the given words over the given store, on the given stand-in for the programs of the
+// machine, and hands back what it wrote.
+func call(machine *commandtest.Fake, s *store.Store, args ...string) (string, error) {
+	var out bytes.Buffer
+	cmd := New(&cli.App{Out: &out, Store: s, Runner: machine})
+	cmd.SilenceErrors = true
+	cmd.SilenceUsage = true
+	cmd.SetArgs(args)
+	err := cmd.Execute()
+	return out.String(), err
+}
+
+func TestRunOpensTheProjectOnTheMachineAndTakesItAway(t *testing.T) {
+	machine := &commandtest.Fake{}
+
+	out, err := call(machine, held(t), "shop")
+
+	if err != nil || !strings.HasPrefix(out, "Running shop (plain)\n") || !strings.HasSuffix(out, "\n✓ The run of shop is done\n") {
+		t.Fatalf("mosaic run = %q, %v, want the run said from its start to its end", out, err)
+	}
+	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
+	if !strings.HasPrefix(first, "docker image inspect ") || !strings.HasSuffix(last, "down --volumes --remove-orphans") {
+		t.Errorf("the commands went from %q to %q, want them from the question for the image to the removal of the folder", first, last)
+	}
+}
+
+func TestRunNamesTheStepThatFailed(t *testing.T) {
+	machine := &commandtest.Fake{}
+	machine.On("git", commandtest.Fail(128))
+
+	out, err := call(machine, held(t), "shop")
+
+	if command.Code(err) != 128 || !strings.HasPrefix(err.Error(), "Clone the repo: ") || strings.Contains(out, "✓") {
+		t.Errorf("mosaic run = %q, %v, want the clone named with the exit code 128 and no success said", out, err)
+	}
+}
+
+func TestRunRefusesAProjectMosaicDoesNotHold(t *testing.T) {
+	machine := &commandtest.Fake{}
+
+	out, err := call(machine, held(t), "blog")
+
+	if !errors.Is(err, project.ErrNoProject) || out != "" || len(machine.Calls) != 0 {
+		t.Errorf("mosaic run = %q, %v after the commands %q, want %v and nothing done", out, err, machine.Calls, project.ErrNoProject)
+	}
+}
+
+func TestRunNeedsExactlyOneProject(t *testing.T) {
+	cases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{"no project", nil, "accepts 1 arg(s), received 0"},
+		{"two projects", []string{"shop", "blog"}, "accepts 1 arg(s), received 2"},
+	}
+	for _, c := range cases {
+		machine := &commandtest.Fake{}
+
+		_, err := call(machine, held(t), c.args...)
+
+		if err == nil || err.Error() != c.want || len(machine.Calls) != 0 {
+			t.Errorf("%s: mosaic run = %v after the commands %q, want %q and nothing done", c.name, err, machine.Calls, c.want)
+		}
+	}
+}

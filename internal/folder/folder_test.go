@@ -12,7 +12,6 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
-	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/folder"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
@@ -381,46 +380,5 @@ func TestRemoveSaysWhenTheFolderCannotBeDeleted(t *testing.T) {
 
 	if _, stat := os.Stat(f.Path); err == nil || stat != nil {
 		t.Errorf("Remove = %v and the folder gives %v, want an error and the folder still there", err, stat)
-	}
-}
-
-func TestCheckPushAsksGitForAPushThatTransfersNothing(t *testing.T) {
-	f, machine, _ := open(t)
-
-	err := f.CheckPush(t.Context())
-
-	if err != nil {
-		t.Fatalf("CheckPush = %v", err)
-	}
-	push := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential push --dry-run --quiet "+
-		"origin HEAD:refs/heads/mosaic-probe")
-	if push.Dir != f.Repo() || !reflect.DeepEqual(push.Set, []string{"GIT_TERMINAL_PROMPT=0"}) {
-		t.Errorf("git ran in %q with the variables %q, want the repo %q and no question in the terminal", push.Dir, push.Set, f.Repo())
-	}
-}
-
-func TestCheckPushNamesASignInThatMayNotWrite(t *testing.T) {
-	f, machine, _ := open(t)
-	machine.On("git", commandtest.Fail(128))
-
-	err := f.CheckPush(t.Context())
-
-	if !errors.Is(err, folder.ErrPush) || !errors.Is(err, fault.ErrUnavailable) || command.Code(err) != 128 {
-		t.Errorf("CheckPush = %v, want %v, of the kind %v, with the exit code 128 of git", err, folder.ErrPush, fault.ErrUnavailable)
-	}
-}
-
-func TestCheckPushHandsBackAStopAsAStop(t *testing.T) {
-	f, machine, _ := open(t)
-	ctx, stop := context.WithCancel(t.Context())
-	machine.On("git", func(ctx context.Context, _ command.Command) error {
-		stop()
-		return ctx.Err()
-	})
-
-	err := f.CheckPush(ctx)
-
-	if !errors.Is(err, context.Canceled) || errors.Is(err, folder.ErrPush) {
-		t.Errorf("CheckPush = %v, want the stop and no word about a missing right", err)
 	}
 }
