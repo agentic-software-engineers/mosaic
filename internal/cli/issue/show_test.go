@@ -9,7 +9,7 @@ import (
 
 func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
 	s := shop(t)
-	entered, err := issue.Add(s, "shop", "Notes", "A page for notes.\n\n- with a title\n")
+	entered, err := issue.Add(s, "shop", "Notes", "A page for notes.\n\n- with a title\n", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
@@ -18,6 +18,7 @@ func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
 
 	want := "001 Notes\n" +
 		"entered, " + entered.Entered.Format("2006-01-02 15:04 MST") + "\n" +
+		"branch: feat/notes\n" +
 		"\n" +
 		"A page for notes.\n\n- with a title\n"
 	if err != nil || out != want {
@@ -27,12 +28,12 @@ func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
 
 func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
 	s := shop(t)
-	built, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	built, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
 	built.State = issue.StateBuilt
-	built.Branch = "mosaic/feat/001-notes"
+	built.Branch = "feat/notes"
 	built.PullRequest = "https://example.com/team/shop/pull/7"
 	if err := issue.Save(s, "shop", built); err != nil {
 		t.Fatalf("issue.Save = %v", err)
@@ -47,7 +48,7 @@ func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
 
 	want := "001 Notes\n" +
 		"built, " + built.Entered.Format("2006-01-02 15:04 MST") + "\n" +
-		"branch: mosaic/feat/001-notes\n" +
+		"branch: feat/notes\n" +
 		"pull request: https://example.com/team/shop/pull/7\n" +
 		"documents: concept.md, sketch.txt\n" +
 		"\n" +

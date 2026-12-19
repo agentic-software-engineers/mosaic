@@ -48,7 +48,7 @@ func document(t *testing.T, name string) string {
 func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 	s := shop(t)
 
-	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.\n\n- with a title",
+	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.\n\n- with a title", "--branch", "feat/notes",
 		"--input", document(t, "sketch.txt"), "--input", document(t, "concept.md"))
 
 	if err != nil || out != "✓ Issue 001 is entered\n" {
@@ -57,8 +57,8 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 	entered, _ := issue.Read(s, "shop", "001")
 	description, _ := issue.Description(s, "shop", "001")
 	documents, _ := issue.Inputs(s, "shop", "001")
-	if entered.Title != "Notes" || entered.State != issue.StateEntered || description != "A page for notes.\n\n- with a title" {
-		t.Errorf("the issue is %+v with the description %q, want the title, the state entered and the text as given", entered, description)
+	if entered.Title != "Notes" || entered.State != issue.StateEntered || entered.Branch != "feat/notes" || description != "A page for notes.\n\n- with a title" {
+		t.Errorf("the issue is %+v with the description %q, want the title, the state entered, the branch and the text as given", entered, description)
 	}
 	if want := []string{"concept.md", "sketch.txt"}; !reflect.DeepEqual(documents, want) {
 		t.Errorf("the documents are %v, want %v", documents, want)
@@ -67,11 +67,11 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 
 func TestAddGivesTheNextNumber(t *testing.T) {
 	s := shop(t)
-	if _, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes."); err != nil {
+	if _, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"); err != nil {
 		t.Fatalf("issue add = %v", err)
 	}
 
-	out, err := call(s, "add", "shop", "--title", "Edit notes", "--description", "Notes can be changed.")
+	out, err := call(s, "add", "shop", "--title", "Edit notes", "--description", "Notes can be changed.", "--branch", "feat/notes")
 
 	if err != nil || out != "✓ Issue 002 is entered\n" {
 		t.Errorf("issue add = %q, %v, want the issue 002 named as entered", out, err)
@@ -85,15 +85,17 @@ func TestAddRefusesWhatIsWrongAndEntersNothing(t *testing.T) {
 		args []string
 		want error
 	}{
-		{"a project Mosaic does not hold", []string{"add", "blog", "--title", "Notes", "--description", "x"}, project.ErrNoProject},
-		{"a project name that cannot name a folder", []string{"add", "../shop", "--title", "Notes", "--description", "x"}, project.ErrName},
-		{"an empty title", []string{"add", "shop", "--title", "", "--description", "x"}, issue.ErrTitle},
-		{"a title of two lines", []string{"add", "shop", "--title", "Notes\nand more", "--description", "x"}, issue.ErrTitle},
-		{"a description of spaces", []string{"add", "shop", "--title", "Notes", "--description", "  "}, issue.ErrDescription},
-		{"a document that is missing", []string{"add", "shop", "--title", "Notes", "--description", "x", "--input", filepath.Join(folder, "missing.txt")}, os.ErrNotExist},
-		{"a document that is a folder", []string{"add", "shop", "--title", "Notes", "--description", "x", "--input", folder}, issue.ErrInput},
-		{"two documents of the same name", []string{"add", "shop", "--title", "Notes", "--description", "x", "--input", document(t, "sketch.txt"), "--input", document(t, "sketch.txt")}, issue.ErrInputExists},
-		{"a wrong document behind a right one", []string{"add", "shop", "--title", "Notes", "--description", "x", "--input", document(t, "sketch.txt"), "--input", folder}, issue.ErrInput},
+		{"a project Mosaic does not hold", []string{"add", "blog", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, project.ErrNoProject},
+		{"a project name that cannot name a folder", []string{"add", "../shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, project.ErrName},
+		{"an empty title", []string{"add", "shop", "--title", "", "--description", "x", "--branch", "feat/notes"}, issue.ErrTitle},
+		{"a title of two lines", []string{"add", "shop", "--title", "Notes\nand more", "--description", "x", "--branch", "feat/notes"}, issue.ErrTitle},
+		{"a description of spaces", []string{"add", "shop", "--title", "Notes", "--description", "  ", "--branch", "feat/notes"}, issue.ErrDescription},
+		{"the main branch", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "main"}, issue.ErrBranch},
+		{"a branch with a type that is none", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feature/notes"}, issue.ErrBranch},
+		{"a document that is missing", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", filepath.Join(folder, "missing.txt")}, os.ErrNotExist},
+		{"a document that is a folder", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", folder}, issue.ErrInput},
+		{"two documents of the same name", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", document(t, "sketch.txt")}, issue.ErrInputExists},
+		{"a wrong document behind a right one", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", folder}, issue.ErrInput},
 	}
 	for _, c := range cases {
 		s := shop(t)
@@ -106,16 +108,17 @@ func TestAddRefusesWhatIsWrongAndEntersNothing(t *testing.T) {
 	}
 }
 
-func TestAddNeedsItsProjectItsTitleAndItsDescription(t *testing.T) {
+func TestAddNeedsItsProjectItsTitleItsDescriptionAndItsBranch(t *testing.T) {
 	cases := []struct {
 		name string
 		args []string
 		want string
 	}{
-		{"no project", []string{"add", "--title", "Notes", "--description", "x"}, "accepts 1 arg(s), received 0"},
-		{"no description", []string{"add", "shop", "--title", "Notes"}, `required flag(s) "description" not set`},
-		{"no title and no description", []string{"add", "shop"}, `required flag(s) "description", "title" not set`},
-		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--file", "issue.md"}, "unknown flag: --file"},
+		{"no project", []string{"add", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, "accepts 1 arg(s), received 0"},
+		{"no description", []string{"add", "shop", "--title", "Notes", "--branch", "feat/notes"}, `required flag(s) "description" not set`},
+		{"no branch", []string{"add", "shop", "--title", "Notes", "--description", "x"}, `required flag(s) "branch" not set`},
+		{"nothing but the project", []string{"add", "shop"}, `required flag(s) "branch", "description", "title" not set`},
+		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "unknown flag: --file"},
 	}
 	for _, c := range cases {
 		s := shop(t)

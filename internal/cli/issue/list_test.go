@@ -10,11 +10,11 @@ import (
 
 func TestListWritesTheIssuesByNumberInColumns(t *testing.T) {
 	s := shop(t)
-	first, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	first, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
-	if _, err := issue.Add(s, "shop", "Edit notes", "Notes can be changed."); err != nil {
+	if _, err := issue.Add(s, "shop", "Edit notes", "Notes can be changed.", "feat/notes"); err != nil {
 		t.Fatalf("issue.Add = %v", err)
 	}
 	first.State = issue.StateBuilding

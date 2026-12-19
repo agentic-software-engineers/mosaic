@@ -105,7 +105,7 @@ func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	steps := [][]string{
 		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"},
-		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes."},
+		{"issue", "add", "shop", "--title", "Evil\x1b[2Jtitle", "--description", "A page for notes.", "--branch", "feat/notes"},
 	}
 	for _, step := range steps {
 		if code := run(step, &stdout, &stderr, &commandtest.Fake{}); code != 0 {

@@ -23,6 +23,7 @@ func TestSaveWritesItsFile(t *testing.T) {
 		Number:  "001",
 		Title:   "Notes",
 		State:   issue.StateEntered,
+		Branch:  "feat/notes",
 		Entered: time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
 	}
 
@@ -34,6 +35,7 @@ func TestSaveWritesItsFile(t *testing.T) {
     "number": "001",
     "title": "Notes",
     "state": "entered",
+    "branch": "feat/notes",
     "entered": "2026-12-07T18:00:00Z"
 }
 `
@@ -47,7 +49,7 @@ func TestSaveRefusesANumberThatIsNoNumber(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 	for _, number := range []string{"", "1", "01", "1a2", "../001", "001/x"} {
-		err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Notes", State: issue.StateEntered})
+		err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Notes", State: issue.StateEntered, Branch: "feat/notes"})
 
 		if !errors.Is(err, issue.ErrNumber) {
 			t.Errorf("number %q: Save = %v, want %v", number, err, issue.ErrNumber)
@@ -64,7 +66,7 @@ func TestIssueIsReadBackAsSaved(t *testing.T) {
 		Number:      "001",
 		Title:       "Notes",
 		State:       issue.StateBuilt,
-		Branch:      "mosaic/feat/001-notes",
+		Branch:      "feat/notes",
 		PullRequest: "https://example.com/team/shop/pull/1",
 		Entered:     time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC),
 	}
@@ -93,7 +95,7 @@ func TestSaveRefusesAProjectNameThatCannotNameAFolder(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
 
-	err := issue.Save(s, "../shop", issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered})
+	err := issue.Save(s, "../shop", issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered, Branch: "feat/notes"})
 
 	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrName) || len(entries) != 0 {
 		t.Errorf("Save = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrName)
@@ -125,7 +127,7 @@ func shop(t *testing.T) (*store.Store, string) {
 func TestIssuesAreListedByNumber(t *testing.T) {
 	s, root := shop(t)
 	for _, number := range []string{"1000", "002", "999", "001"} {
-		if err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Issue " + number, State: issue.StateEntered}); err != nil {
+		if err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Issue " + number, State: issue.StateEntered, Branch: "feat/notes"}); err != nil {
 			t.Fatalf("Save = %v", err)
 		}
 	}
@@ -168,15 +170,15 @@ func TestIssuesNeedAProjectTheStoreHolds(t *testing.T) {
 func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
 	s, _ := shop(t)
 
-	first, err1 := issue.Add(s, "shop", "  Notes  ", "A page for notes.")
-	second, err2 := issue.Add(s, "shop", "Edit notes", "Notes can be changed.")
+	first, err1 := issue.Add(s, "shop", "  Notes  ", "A page for notes.", "feat/notes")
+	second, err2 := issue.Add(s, "shop", "Edit notes", "Notes can be changed.", "feat/notes")
 
 	if err1 != nil || err2 != nil {
 		t.Fatalf("Add = %v, %v", err1, err2)
 	}
 	want := []issue.Issue{
-		{Number: "001", Title: "Notes", State: issue.StateEntered, Entered: first.Entered},
-		{Number: "002", Title: "Edit notes", State: issue.StateEntered, Entered: second.Entered},
+		{Number: "001", Title: "Notes", State: issue.StateEntered, Branch: "feat/notes", Entered: first.Entered},
+		{Number: "002", Title: "Edit notes", State: issue.StateEntered, Branch: "feat/notes", Entered: second.Entered},
 	}
 	got, err := issue.List(s, "shop")
 	if err != nil || !reflect.DeepEqual(got, want) || first.Entered.IsZero() {
@@ -186,11 +188,11 @@ func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
 
 func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 	s, _ := shop(t)
-	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateMerged}); err != nil {
+	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateMerged, Branch: "feat/notes"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
-	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 
 	if err != nil || entry.Number != "042" {
 		t.Errorf("Add = number %q, %v, want 042", entry.Number, err)
@@ -201,7 +203,7 @@ func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 	s, root := shop(t)
 	description := "A page for notes.\n\n- with a title\n"
 
-	entry, err := issue.Add(s, "shop", "Notes", description)
+	entry, err := issue.Add(s, "shop", "Notes", description, "feat/notes")
 
 	got, readErr := os.ReadFile(filepath.Join(root, "projects", "shop", "issues", entry.Number, "issue.md"))
 	if err != nil || readErr != nil || string(got) != description {
@@ -209,12 +211,27 @@ func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 	}
 }
 
+func TestAddRefusesABranchOfAnotherForm(t *testing.T) {
+	s, root := shop(t)
+
+	_, missing := issue.Add(s, "shop", "Notes", "A page for notes.", "")
+	_, main := issue.Add(s, "shop", "Notes", "A page for notes.", "main")
+	_, kind := issue.Add(s, "shop", "Notes", "A page for notes.", "feature/notes")
+
+	if !errors.Is(missing, issue.ErrBranch) || !errors.Is(main, issue.ErrBranch) || !errors.Is(kind, issue.ErrBranch) {
+		t.Errorf("Add = %v, %v and %v, want %v three times", missing, main, kind, issue.ErrBranch)
+	}
+	if _, err := os.Stat(filepath.Join(root, "projects", "shop", "issues")); err == nil {
+		t.Error("an issue was written although every one was refused")
+	}
+}
+
 func TestAddRefusesWhatSaysNothing(t *testing.T) {
 	s, root := shop(t)
 
-	_, empty := issue.Add(s, "shop", "  ", "A page for notes.")
-	_, lines := issue.Add(s, "shop", "Notes\nand more", "A page for notes.")
-	_, nothing := issue.Add(s, "shop", "Notes", " \n ")
+	_, empty := issue.Add(s, "shop", "  ", "A page for notes.", "feat/notes")
+	_, lines := issue.Add(s, "shop", "Notes\nand more", "A page for notes.", "feat/notes")
+	_, nothing := issue.Add(s, "shop", "Notes", " \n ", "feat/notes")
 
 	if !errors.Is(empty, issue.ErrTitle) || !errors.Is(lines, issue.ErrTitle) || !errors.Is(nothing, issue.ErrDescription) {
 		t.Errorf("Add = %v, %v and %v, want %v twice and %v", empty, lines, nothing, issue.ErrTitle, issue.ErrDescription)
@@ -227,8 +244,8 @@ func TestAddRefusesWhatSaysNothing(t *testing.T) {
 func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
 	s, _ := shop(t)
 
-	_, missing := issue.Add(s, "blog", "Notes", "A page for notes.")
-	_, name := issue.Add(s, "../shop", "Notes", "A page for notes.")
+	_, missing := issue.Add(s, "blog", "Notes", "A page for notes.", "feat/notes")
+	_, name := issue.Add(s, "../shop", "Notes", "A page for notes.", "feat/notes")
 
 	if !errors.Is(missing, project.ErrNoProject) || !errors.Is(name, project.ErrName) {
 		t.Errorf("Add = %v and %v, want %v and %v", missing, name, project.ErrNoProject, project.ErrName)
@@ -238,7 +255,7 @@ func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
 func TestDescriptionIsReadBackAsWritten(t *testing.T) {
 	s, _ := shop(t)
 	want := "A page for notes.\n\n- with a title\n"
-	entry, err := issue.Add(s, "shop", "Notes", want)
+	entry, err := issue.Add(s, "shop", "Notes", want, "feat/notes")
 	if err != nil {
 		t.Fatalf("Add = %v", err)
 	}
@@ -275,7 +292,7 @@ func sketch(t *testing.T, content string) string {
 
 func TestAddInputCopiesTheDocumentToTheIssue(t *testing.T) {
 	s, root := shop(t)
-	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("Add = %v", err)
 	}
@@ -297,7 +314,7 @@ func TestAddInputCopiesTheDocumentToTheIssue(t *testing.T) {
 
 func TestAddInputRefusesASecondDocumentOfTheSameName(t *testing.T) {
 	s, _ := shop(t)
-	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err := issue.AddInput(s, "shop", entry.Number, sketch(t, "a box")); err != nil {
 		t.Fatalf("AddInput = %v", err)
 	}
@@ -313,7 +330,7 @@ func TestAddInputRefusesASecondDocumentOfTheSameName(t *testing.T) {
 
 func TestAddInputRefusesWhatIsNoFile(t *testing.T) {
 	s, _ := shop(t)
-	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 
 	folder := issue.AddInput(s, "shop", entry.Number, t.TempDir())
 	missing := issue.AddInput(s, "shop", entry.Number, filepath.Join(t.TempDir(), "no-such-file.txt"))
@@ -341,7 +358,7 @@ func TestAddInputNeedsAnIssueTheProjectHolds(t *testing.T) {
 
 func TestAddInputTakesADocumentOfUpToTenMegabytes(t *testing.T) {
 	s, _ := shop(t)
-	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	const limit = 10 << 20
 	atLimit, above := sketch(t, ""), sketch(t, "")
 	if err := os.Truncate(atLimit, limit); err != nil {
@@ -372,11 +389,16 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a title of 121 characters", func(i *issue.Issue) { i.Title = strings.Repeat("ä", 121) }, issue.ErrTitle},
 		{"no state", func(i *issue.Issue) { i.State = "" }, issue.ErrState},
 		{"a state that is none", func(i *issue.Issue) { i.State = "fertig" }, issue.ErrState},
-		{"a branch that is not one of Mosaic", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
+		{"no branch", func(i *issue.Issue) { i.Branch = "" }, issue.ErrBranch},
+		{"the main branch", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
 		{"a branch that starts with a hyphen", func(i *issue.Issue) { i.Branch = "--force" }, issue.ErrBranch},
-		{"a branch without a type", func(i *issue.Issue) { i.Branch = "mosaic/001-notes" }, issue.ErrBranch},
-		{"a branch with a type that is none", func(i *issue.Issue) { i.Branch = "mosaic/feature/001-notes" }, issue.ErrBranch},
-		{"a branch of 256 characters", func(i *issue.Issue) { i.Branch = "mosaic/feat/001-" + strings.Repeat("a", 240) }, issue.ErrBranch},
+		{"a branch without a type", func(i *issue.Issue) { i.Branch = "notes" }, issue.ErrBranch},
+		{"a branch with a type that is none", func(i *issue.Issue) { i.Branch = "feature/notes" }, issue.ErrBranch},
+		{"a branch without a name", func(i *issue.Issue) { i.Branch = "feat/" }, issue.ErrBranch},
+		{"a branch with a capital letter", func(i *issue.Issue) { i.Branch = "feat/Notes" }, issue.ErrBranch},
+		{"a branch with a second slash", func(i *issue.Issue) { i.Branch = "feat/notes/edit" }, issue.ErrBranch},
+		{"a branch with a space", func(i *issue.Issue) { i.Branch = "feat/notes --force" }, issue.ErrBranch},
+		{"a branch of 256 characters", func(i *issue.Issue) { i.Branch = "feat/" + strings.Repeat("a", 251) }, issue.ErrBranch},
 		{"a pull request without https", func(i *issue.Issue) { i.PullRequest = "http://example.com/pull/1" }, issue.ErrPullRequest},
 		{"a pull request that starts with a hyphen", func(i *issue.Issue) { i.PullRequest = "--repo=x" }, issue.ErrPullRequest},
 		{"a pull request with a space", func(i *issue.Issue) { i.PullRequest = "https://example.com/pull/1 --web" }, issue.ErrPullRequest},
@@ -384,7 +406,7 @@ func TestSaveChecksEveryValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		root := t.TempDir()
-		entry := issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered}
+		entry := issue.Issue{Number: "001", Title: "Notes", State: issue.StateEntered, Branch: "feat/notes"}
 		c.change(&entry)
 
 		err := issue.Save(store.Open(root), "shop", entry)
@@ -400,7 +422,7 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 		Number:      "999999",
 		Title:       strings.Repeat("ä", 120),
 		State:       issue.StateBuilt,
-		Branch:      "mosaic/refactor/999999-" + strings.Repeat("a", 232),
+		Branch:      "refactor/" + strings.Repeat("a", 246),
 		PullRequest: "https://" + strings.Repeat("a", 247),
 	}
 
@@ -412,9 +434,9 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 func TestAddLimitsTheLengthOfTitleAndDescription(t *testing.T) {
 	s, _ := shop(t)
 
-	_, title := issue.Add(s, "shop", strings.Repeat("a", 121), "A page for notes.")
-	_, description := issue.Add(s, "shop", "Notes", strings.Repeat("ä", 100001))
-	longest, err := issue.Add(s, "shop", strings.Repeat("a", 120), strings.Repeat("ä", 100000))
+	_, title := issue.Add(s, "shop", strings.Repeat("a", 121), "A page for notes.", "feat/notes")
+	_, description := issue.Add(s, "shop", "Notes", strings.Repeat("ä", 100001), "feat/notes")
+	longest, err := issue.Add(s, "shop", strings.Repeat("a", 120), strings.Repeat("ä", 100000), "feat/notes")
 
 	if !errors.Is(title, issue.ErrTitle) || !errors.Is(description, issue.ErrDescription) || err != nil || longest.Number != "001" {
 		t.Errorf("Add = %v for a long title, %v for a long description and %v at the limits, want %v, %v and no error",
@@ -424,7 +446,7 @@ func TestAddLimitsTheLengthOfTitleAndDescription(t *testing.T) {
 
 func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
 	s, _ := shop(t)
-	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	for i := range 20 {
 		path := filepath.Join(t.TempDir(), fmt.Sprintf("sketch-%d.txt", i))
 		if err := os.WriteFile(path, []byte("a box"), 0o600); err != nil {
@@ -492,7 +514,7 @@ func TestCheckInputsRefusesWhatCannotBeADocument(t *testing.T) {
 
 func TestInputsListsTheDocumentsOfAnIssueByName(t *testing.T) {
 	s, _ := shop(t)
-	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.")
+	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	without, err := issue.Inputs(s, "shop", entry.Number)
 	if err != nil || len(without) != 0 {
 		t.Fatalf("Inputs = %v, %v for an issue without documents, want none", without, err)

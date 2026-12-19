@@ -36,8 +36,8 @@ var ErrDescription = fault.Invalid("the description of an issue has 1 to 100000 
 // ErrState is the error for a state an issue cannot stand in.
 var ErrState = fault.Invalid("an issue is entered, released, building, built, stuck, merged or closed")
 
-// ErrBranch is the error for a branch that is not one of Mosaic.
-var ErrBranch = fault.Invalid("the branch of an issue is mosaic/<type>/<number>-<name>, the type one of Conventional Commits")
+// ErrBranch is the error for a branch that is missing or has another form than <type>/<name>.
+var ErrBranch = fault.Invalid("the branch of an issue is <type>/<name>: the type one of Conventional Commits, the name of small letters, digits and hyphens")
 
 // ErrPullRequest is the error for a pull request address that is no https address.
 var ErrPullRequest = fault.Invalid("the pull request of an issue is an https address of at most 255 characters")
@@ -58,7 +58,7 @@ var (
 	issueNumber = regexp.MustCompile(`^[0-9]{3,6}$`)
 	// The types are the ones of Conventional Commits.
 	issueBranch = regexp.MustCompile(
-		`^mosaic/(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)/[0-9]{3,6}-[a-z0-9-]+$`)
+		`^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)/[a-z0-9]+(-[a-z0-9]+)*$`)
 	// Printable characters without a space: an address as GitHub prints it.
 	address = regexp.MustCompile(`^https://[!-~]+$`)
 )
@@ -100,10 +100,11 @@ var states = []State{StateEntered, StateReleased, StateBuilding, StateBuilt, Sta
 
 // Issue is one piece of work the developer wants built.
 type Issue struct {
-	Number      string    `json:"number"`
-	Title       string    `json:"title"`
-	State       State     `json:"state"`
-	Branch      string    `json:"branch,omitempty"`
+	Number string `json:"number"`
+	Title  string `json:"title"`
+	State  State  `json:"state"`
+	// Branch is the branch the issue is built on. A run makes it, or goes on with it when the repo has it.
+	Branch      string    `json:"branch"`
 	PullRequest string    `json:"pull_request,omitempty"`
 	Entered     time.Time `json:"entered"`
 }
@@ -119,10 +120,8 @@ func (i Issue) Check() error {
 	if !slices.Contains(states, i.State) {
 		return ErrState
 	}
-	if i.Branch != "" {
-		if err := CheckBranch(i.Branch); err != nil {
-			return err
-		}
+	if err := CheckBranch(i.Branch); err != nil {
+		return err
 	}
 	if i.PullRequest != "" {
 		if err := CheckPullRequest(i.PullRequest); err != nil {
@@ -132,7 +131,7 @@ func (i Issue) Check() error {
 	return nil
 }
 
-// CheckBranch checks that a branch is one of Mosaic.
+// CheckBranch checks that a branch has the form <type>/<name>, such as feat/notes.
 func CheckBranch(branch string) error {
 	if len(branch) > maxAddress || !issueBranch.MatchString(branch) {
 		return ErrBranch
@@ -154,11 +153,15 @@ func oneLine(text string, limit int) bool {
 		utf8.RuneCountInString(text) <= limit
 }
 
-// Add writes a new issue of a project down under the next number. It starts as entered.
-func Add(s *store.Store, projectName, title, description string) (Issue, error) {
+// Add writes a new issue of a project down under the next number, with the branch it is built on. It starts as
+// entered.
+func Add(s *store.Store, projectName, title, description, branch string) (Issue, error) {
 	title = strings.TrimSpace(title)
 	if !oneLine(title, maxTitle) {
 		return Issue{}, ErrTitle
+	}
+	if err := CheckBranch(branch); err != nil {
+		return Issue{}, err
 	}
 	if strings.TrimSpace(description) == "" || utf8.RuneCountInString(description) > maxDescription {
 		return Issue{}, ErrDescription
@@ -179,6 +182,7 @@ func Add(s *store.Store, projectName, title, description string) (Issue, error) 
 		Number:  fmt.Sprintf("%03d", next),
 		Title:   title,
 		State:   StateEntered,
+		Branch:  branch,
 		Entered: time.Now().UTC().Truncate(time.Second),
 	}
 	folder, err := Dir(s, projectName, issue.Number)
