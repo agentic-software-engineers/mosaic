@@ -41,72 +41,19 @@ type job struct {
 // failed, and no other issue of the project is run before this one is built. An issue is built once its pull
 // request is open: when the removal after it fails, the next run of the project takes the folder away first.
 func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
-	p, err := project.Read(f.Store, projectName)
+	p, work, stackImage, err := f.prepare(projectName, issueNumber)
 	if err != nil {
 		return err
 	}
-	given, err := issue.Read(f.Store, p.Name, issueNumber)
-	if err != nil {
-		return err
-	}
-	// The file of the issue may have been changed by hand or by an agent since it was entered.
-	if err := given.Check(); err != nil {
-		return err
-	}
-	// A run gives an issue its result once. What is to be changed about it is a further issue.
-	if given.State == issue.StateBuilt {
-		return fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, given.Number, given.PullRequest)
-	}
-	work := job{issue: given}
-	if work.agent, err = agent.Of(p.Agent); err != nil {
-		return err
-	}
-	if err := work.agent.CheckSignIn(f.Getenv); err != nil {
-		return err
-	}
-	if work.description, err = issue.Description(f.Store, p.Name, given.Number); err != nil {
-		return err
-	}
-	if work.documents, err = issue.Inputs(f.Store, p.Name, given.Number); err != nil {
-		return err
-	}
-	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, given.Number); err != nil {
-		return err
-	}
-	if work.descriptionFile, err = issue.DescriptionFile(f.Store, p.Name, given.Number); err != nil {
-		return err
-	}
-	stackImage, err := image.Name(p.Stack)
-	if err != nil {
-		return err
-	}
+	given := work.issue
 	unlock, err := run.Lock(f.Store, p.Name)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
-	// Whoever holds the lock sees what the last run of the project left. A folder that belongs to another issue
-	// stays as it is: that issue is run to its end first.
-	workDir, err := project.WorkDir(f.Store, p.Name)
+	left, resumed, leftBy, err := f.claim(p.Name, given.Number)
 	if err != nil {
 		return err
-	}
-	left, resumed, err := readProgress(filepath.Join(workDir, progressFile), given.Number)
-	if err != nil {
-		return err
-	}
-	// The folder of a built issue is only waiting to be taken away: the run takes it away first.
-	leftBy := ""
-	if left.Issue != given.Number {
-		other, err := issue.Read(f.Store, p.Name, left.Issue)
-		if err != nil {
-			return err
-		}
-		if other.State != issue.StateBuilt {
-			return fmt.Errorf("%w: %s", ErrUnfinished, left.Issue)
-		}
-		leftBy = left.Issue
-		left, resumed = progress{Issue: given.Number, file: left.file}, false
 	}
 	log, err := f.openLog(p.Name, given.Number+"-run")
 	if err != nil {
@@ -161,6 +108,70 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 		return err
 	}
 	return f.say("✓ Issue %s of %s is built: %s", given.Number, p.Name, work.issue.PullRequest)
+}
+
+// prepare reads and checks everything a run of an issue needs before it touches anything: the project, the issue
+// with its description and its documents, the agent with its sign-in, and the name of the image of the stack.
+func (f Flow) prepare(projectName, issueNumber string) (p project.Project, work job, stackImage string, err error) {
+	if p, err = project.Read(f.Store, projectName); err != nil {
+		return p, work, "", err
+	}
+	if work.issue, err = issue.Read(f.Store, p.Name, issueNumber); err != nil {
+		return p, work, "", err
+	}
+	given := work.issue
+	// The file of the issue may have been changed by hand or by an agent since it was entered.
+	if err := given.Check(); err != nil {
+		return p, work, "", err
+	}
+	// A run gives an issue its result once. What is to be changed about it is a further issue.
+	if given.State == issue.StateBuilt {
+		return p, work, "", fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, given.Number, given.PullRequest)
+	}
+	if work.agent, err = agent.Of(p.Agent); err != nil {
+		return p, work, "", err
+	}
+	if err := work.agent.CheckSignIn(f.Getenv); err != nil {
+		return p, work, "", err
+	}
+	if work.description, err = issue.Description(f.Store, p.Name, given.Number); err != nil {
+		return p, work, "", err
+	}
+	if work.documents, err = issue.Inputs(f.Store, p.Name, given.Number); err != nil {
+		return p, work, "", err
+	}
+	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, given.Number); err != nil {
+		return p, work, "", err
+	}
+	if work.descriptionFile, err = issue.DescriptionFile(f.Store, p.Name, given.Number); err != nil {
+		return p, work, "", err
+	}
+	stackImage, err = image.Name(p.Stack)
+	return p, work, stackImage, err
+}
+
+// claim looks at what the last run of the project left in its folder, for a run of the given issue. Only whoever
+// holds the lock of the project may call it. It hands back the progress the run goes on from, whether that is the
+// progress of an earlier run of this issue, and the issue whose folder is to be taken away first. A folder of
+// another issue that is not built stays as it is: that issue is run to its end first.
+func (f Flow) claim(projectName, issueNumber string) (left progress, resumed bool, leftBy string, err error) {
+	workDir, err := project.WorkDir(f.Store, projectName)
+	if err != nil {
+		return left, false, "", err
+	}
+	left, resumed, err = readProgress(filepath.Join(workDir, progressFile), issueNumber)
+	if err != nil || left.Issue == issueNumber {
+		return left, resumed, "", err
+	}
+	other, err := issue.Read(f.Store, projectName, left.Issue)
+	if err != nil {
+		return left, false, "", err
+	}
+	if other.State != issue.StateBuilt {
+		return left, false, "", fmt.Errorf("%w: %s", ErrUnfinished, left.Issue)
+	}
+	// The folder of a built issue is only waiting to be taken away: the run takes it away first.
+	return progress{Issue: issueNumber, file: left.file}, false, left.Issue, nil
 }
 
 // endedEarly is the reason of a run that Mosaic did not see the end of.
