@@ -22,7 +22,7 @@ const homeVariable = "MOSAIC_HOME"
 const cageVariable = "O3S_MARKER"
 
 // ErrNoCage is the error for a machine that is no cage of o3s.
-var ErrNoCage = fault.Unavailable("Mosaic is an extension of o3s and runs only in one of its cages")
+var ErrNoCage = fault.Unavailable("Mosaic is an extension of o3s: start it in a cage of o3s")
 
 // ErrHome is the error for a data folder that is not given as a full path.
 var ErrHome = fault.Invalid("MOSAIC_HOME is a full path, from the root folder on")
@@ -43,7 +43,7 @@ type App struct {
 // cage reaches in the network. Mosaic builds on both and brings no guard of its own for them.
 func (a *App) CheckCage() error {
 	if a.Getenv(cageVariable) == "" {
-		return fmt.Errorf("%w: %s is not set", ErrNoCage, cageVariable)
+		return ErrNoCage
 	}
 	return nil
 }

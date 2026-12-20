@@ -126,11 +126,16 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	}
 }
 
-func TestRunRefusesEveryCommandOutsideACageOfO3S(t *testing.T) {
+func TestRunRefusesEveryCallOutsideACageOfO3S(t *testing.T) {
 	home := t.TempDir() + "/mosaic"
-	want := "✗ Mosaic is an extension of o3s and runs only in one of its cages: O3S_MARKER is not set\n"
+	want := "✗ Mosaic is an extension of o3s: start it in a cage of o3s\n"
 	for _, args := range [][]string{
 		{},
+		{"--help"},
+		{"--version"},
+		{"help", "issue"},
+		{"run", "--help"},
+		{"project"},
 		{"stack", "list"},
 		{"project", "list"},
 		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"},
@@ -154,10 +159,22 @@ func TestRunRefusesEveryCommandOutsideACageOfO3S(t *testing.T) {
 	}
 }
 
-func TestRunShowsTheHelpAndTheVersionOutsideACageToo(t *testing.T) {
-	for _, args := range [][]string{{"--help"}, {"--version"}, {"run", "--help"}, {"help", "issue"}} {
+func TestRunNamesTheCageBeforeADataFolderThatIsNoFullPath(t *testing.T) {
+	t.Setenv("MOSAIC_HOME", "mosaic")
+	t.Setenv("O3S_MARKER", "")
+	var stdout, stderr bytes.Buffer
+
+	code := run([]string{"stack", "list"}, &stdout, &stderr, &commandtest.Fake{})
+
+	if !strings.HasPrefix(stderr.String(), "✗ Mosaic is an extension of o3s") || code != 7 {
+		t.Errorf("mosaic = the error %q and the code %d, want the missing cage named first, with 7", stderr.String(), code)
+	}
+}
+
+func TestRunShowsTheHelpAndTheVersionInACage(t *testing.T) {
+	for _, args := range [][]string{{}, {"--help"}, {"--version"}, {"project"}, {"run", "--help"}, {"help", "issue"}} {
 		t.Setenv("MOSAIC_HOME", t.TempDir())
-		t.Setenv("O3S_MARKER", "")
+		t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 		var stdout, stderr bytes.Buffer
 
 		code := run(args, &stdout, &stderr, &commandtest.Fake{})
@@ -170,6 +187,7 @@ func TestRunShowsTheHelpAndTheVersionOutsideACageToo(t *testing.T) {
 
 func TestRunRefusesADataFolderThatIsNoFullPath(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", "mosaic")
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 	var stdout, stderr bytes.Buffer
 
 	code := run([]string{"stack", "list"}, &stdout, &stderr, &commandtest.Fake{})

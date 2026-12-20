@@ -76,7 +76,7 @@ func TestCheckCageRefusesAMachineThatIsNoCageOfO3S(t *testing.T) {
 
 	err := other.CheckCage()
 
-	want := "Mosaic is an extension of o3s and runs only in one of its cages: O3S_MARKER is not set"
+	want := "Mosaic is an extension of o3s: start it in a cage of o3s"
 	if !errors.Is(err, cli.ErrNoCage) || !errors.Is(err, fault.ErrUnavailable) || err.Error() != want {
 		t.Errorf("CheckCage = %v, want %q, of the kind %v", err, want, fault.ErrUnavailable)
 	}
