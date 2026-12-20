@@ -51,15 +51,31 @@ func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 	return cli.ExitCode(err)
 }
 
-// report prints an error in one line. Where a program failed, the last lines it printed follow, set in: they say
-// in the words of the program what the exit code does not.
+// report prints every error in one line of its own. Where a program failed, the last lines it printed follow the
+// error, set in: they say in the words of the program what the exit code does not.
 func report(errOut io.Writer, err error) {
-	_, _ = fmt.Fprintf(errOut, "✗ %s\n", err)
-	exit, ok := errors.AsType[command.Exit](err)
-	if !ok || exit.Said == "" {
-		return
+	for _, one := range apart(err) {
+		_, _ = fmt.Fprintf(errOut, "✗ %s\n", one)
+		exit, ok := errors.AsType[command.Exit](one)
+		if !ok || exit.Said == "" {
+			continue
+		}
+		for line := range strings.SplitSeq(exit.Said, "\n") {
+			_, _ = fmt.Fprintf(errOut, "    %s\n", line)
+		}
 	}
-	for line := range strings.SplitSeq(exit.Said, "\n") {
-		_, _ = fmt.Fprintf(errOut, "    %s\n", line)
+}
+
+// apart splits an error that joins several into these errors, also where joined errors are joined again. Any
+// other error stays one.
+func apart(err error) []error {
+	joined, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return []error{err}
 	}
+	var all []error
+	for _, one := range joined.Unwrap() {
+		all = append(all, apart(one)...)
+	}
+	return all
 }

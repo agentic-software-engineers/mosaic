@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -104,7 +106,7 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	machine.On("gh api", commandtest.Print(commandtest.Account))
 	machine.On("git -c credential.helper= -c credential.helper=!gh auth git-credential clone", func(_ context.Context, c command.Command) error {
 		_, _ = c.Err.Write([]byte("remote: Not Found\nfatal: repository \x1b[31mnot found\n"))
-		return command.Exit{Command: c.String(), Code: 128}
+		return command.Exit{Program: c.Name, Code: 128}
 	})
 
 	if added := run([]string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, &stdout, &stderr, machine); added != 0 {
@@ -118,11 +120,27 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	code := run([]string{"run", "shop", "001"}, &stdout, &stderr, machine)
 
 	lines := strings.Split(strings.TrimRight(stderr.String(), "\n"), "\n")
-	if code != 1 || len(lines) != 3 || !strings.HasPrefix(lines[0], "✗ Clone the repo: git ") || !strings.HasSuffix(lines[0], " ended with exit code 128") {
+	if code != 1 || len(lines) != 3 || lines[0] != "✗ Clone the repo: git ended with exit code 128" {
 		t.Fatalf("mosaic run = the code %d and the error %q, want 1 and the failed step with two lines below it", code, stderr.String())
 	}
 	if lines[1] != "    remote: Not Found" || lines[2] != "    fatal: repository \\x1b[31mnot found" {
 		t.Errorf("below the error stand %q and %q, want the last lines of git, set in, with the control character made visible", lines[1], lines[2])
+	}
+}
+
+func TestReportPrintsEveryErrorOfSeveralInALineOfItsOwn(t *testing.T) {
+	var errOut bytes.Buffer
+	clone := fmt.Errorf("Clone the repo: %w", command.Exit{Program: "git", Code: 128, Said: "fatal: repository not found"})
+	stop := fmt.Errorf("Stop the services: %w", command.Exit{Program: "docker", Code: 1, Said: "Cannot connect to the Docker daemon"})
+
+	report(&errOut, errors.Join(errors.Join(clone, stop), nil))
+
+	want := "✗ Clone the repo: git ended with exit code 128\n" +
+		"    fatal: repository not found\n" +
+		"✗ Stop the services: docker ended with exit code 1\n" +
+		"    Cannot connect to the Docker daemon\n"
+	if errOut.String() != want {
+		t.Errorf("report printed\n%s\nwant\n%s", errOut.String(), want)
 	}
 }
 

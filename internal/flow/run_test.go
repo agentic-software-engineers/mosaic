@@ -371,7 +371,7 @@ func TestRunRefusesAnIssueWhileAnotherOneOfTheProjectIsNotFinished(t *testing.T)
 
 	err := b.flow.Run(t.Context(), "shop", "002")
 
-	want := "another issue of this project is not finished: run issue 001 again first"
+	want := "another issue of this project is not finished: 001"
 	if !errors.Is(err, flow.ErrUnfinished) || err.Error() != want {
 		t.Fatalf("Run = %v, want %q", err, want)
 	}
@@ -712,7 +712,7 @@ func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
+	if err == nil || err.Error() != "Prepare the image of plain: docker ended with exit code 1" || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
 		t.Errorf("Run = %v after %d commands, want the failed build named after 3 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
 }
@@ -968,7 +968,7 @@ func TestRemoveRefusesAnIssueThatIsBuilt(t *testing.T) {
 
 	err := b.flow.Remove(t.Context(), "shop", "001")
 
-	want := "a built issue is not removed: 001 has the pull request " + commandtest.PullRequest
+	want := "a built issue cannot be removed: 001 has the pull request " + commandtest.PullRequest
 	if _, held := issue.Read(b.store, "shop", "001"); !errors.Is(err, flow.ErrKept) || err.Error() != want || held != nil {
 		t.Errorf("Remove = %v and the issue gives %v, want %q and the issue kept", err, held, want)
 	}

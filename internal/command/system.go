@@ -36,7 +36,7 @@ func (System) Run(ctx context.Context, c Command) error {
 		return ctx.Err()
 	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return Exit{Command: c.String(), Code: exit.ExitCode()}
+		return Exit{Program: c.Name, Code: exit.ExitCode()}
 	}
 	return err
 }

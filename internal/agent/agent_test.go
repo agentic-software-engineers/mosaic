@@ -91,7 +91,7 @@ func TestCheckSignInNamesTheVariablesWhenNoneHoldsSomething(t *testing.T) {
 		return ""
 	})
 
-	want := "the coding agent has no sign-in on this machine: set CLAUDE_CODE_OAUTH_TOKEN or ANTHROPIC_API_KEY"
+	want := "the coding agent has no sign-in on this machine: neither CLAUDE_CODE_OAUTH_TOKEN nor ANTHROPIC_API_KEY is set"
 	if !errors.Is(err, agent.ErrSignIn) || err.Error() != want {
 		t.Errorf("CheckSignIn = %v, want %q", err, want)
 	}

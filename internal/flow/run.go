@@ -103,7 +103,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 			return err
 		}
 		if other.State != issue.StateBuilt {
-			return fmt.Errorf("%w: run issue %s again first", ErrUnfinished, left.Issue)
+			return fmt.Errorf("%w: %s", ErrUnfinished, left.Issue)
 		}
 		leftBy = left.Issue
 		left, resumed = progress{Issue: built.Number, file: left.file}, false

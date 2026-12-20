@@ -52,11 +52,11 @@ func TestLoggedLeavesAWriterOfTheCommandAlone(t *testing.T) {
 
 func TestLoggedHandsBackTheErrorOfTheProgram(t *testing.T) {
 	var log bytes.Buffer
-	failed := command.Exit{Command: "git clone", Code: 128}
+	failed := command.Exit{Program: "git", Code: 128}
 
 	err := command.Logged(talker{err: failed}, &log).Run(t.Context(), command.Command{Name: "git", Args: []string{"clone"}})
 
-	if exit, ok := errors.AsType[command.Exit](err); !ok || exit.Command != "git clone" || command.Code(err) != 128 {
+	if exit, ok := errors.AsType[command.Exit](err); !ok || exit.Program != "git" || command.Code(err) != 128 {
 		t.Errorf("Run = %v, want the error of the program with its exit code 128", err)
 	}
 }
@@ -77,16 +77,16 @@ func (c chatty) Run(_ context.Context, cmd command.Command) error {
 func TestLoggedKeepsTheLastLinesOfAProgramThatFailed(t *testing.T) {
 	var log bytes.Buffer
 	text := "Cloning into 'shop'...\n\nremote: Not Found\n   \t\nfatal: repository 'https://example.com/team/shop.git/' not found\n"
-	failed := command.Exit{Command: "git clone", Code: 128}
+	failed := command.Exit{Program: "git", Code: 128}
 
 	err := command.Logged(chatty{text: "warning: an older line\n" + text, err: failed}, &log).Run(t.Context(), command.Command{Name: "git", Args: []string{"clone"}})
 
 	want := "Cloning into 'shop'...\nremote: Not Found\nfatal: repository 'https://example.com/team/shop.git/' not found"
 	exit, ok := errors.AsType[command.Exit](err)
-	if !ok || exit.Said != want || exit.Code != 128 || exit.Command != "git clone" {
+	if !ok || exit.Said != want || exit.Code != 128 || exit.Program != "git" {
 		t.Errorf("Run = %+v, want the exit of git clone with the code 128 and its last three lines %q", err, want)
 	}
-	if exit.Error() != "git clone ended with exit code 128" {
+	if exit.Error() != "git ended with exit code 128" {
 		t.Errorf("the error reads %q, want one line without what the program printed", exit.Error())
 	}
 	if log.String() != "\n$ git clone\nwarning: an older line\n"+text {
@@ -96,7 +96,7 @@ func TestLoggedKeepsTheLastLinesOfAProgramThatFailed(t *testing.T) {
 
 func TestLoggedCutsALastLineThatIsTooLong(t *testing.T) {
 	var log bytes.Buffer
-	failed := command.Exit{Command: "docker build", Code: 1}
+	failed := command.Exit{Program: "docker", Code: 1}
 
 	err := command.Logged(chatty{text: strings.Repeat("ä", 201) + "\n", err: failed}, &log).Run(t.Context(), command.Command{Name: "docker"})
 
@@ -108,7 +108,7 @@ func TestLoggedCutsALastLineThatIsTooLong(t *testing.T) {
 
 func TestLoggedKeepsTheEndOfAProgramThatPrintsVeryMuch(t *testing.T) {
 	var log bytes.Buffer
-	failed := command.Exit{Command: "docker build", Code: 1}
+	failed := command.Exit{Program: "docker", Code: 1}
 	text := strings.Repeat("a line of the build\n", 5000) + "ERROR: failed to solve\n"
 
 	err := command.Logged(chatty{text: text, err: failed}, &log).Run(t.Context(), command.Command{Name: "docker"})
@@ -121,7 +121,7 @@ func TestLoggedKeepsTheEndOfAProgramThatPrintsVeryMuch(t *testing.T) {
 
 func TestLoggedKeepsOnlyWhatWentIntoTheLog(t *testing.T) {
 	var log, out bytes.Buffer
-	failed := command.Exit{Command: "gh pr view", Code: 1}
+	failed := command.Exit{Program: "gh", Code: 1}
 	c := command.Command{Name: "gh", Args: []string{"pr", "view"}, Out: &out}
 
 	err := command.Logged(talker{err: failed}, &log).Run(t.Context(), c)
@@ -134,11 +134,11 @@ func TestLoggedKeepsOnlyWhatWentIntoTheLog(t *testing.T) {
 
 func TestLoggedHandsBackAnExitThatAnotherErrorWrapsAsItIs(t *testing.T) {
 	var log bytes.Buffer
-	wrapped := fmt.Errorf("the host refused: %w", command.Exit{Command: "git push", Code: 128})
+	wrapped := fmt.Errorf("the host refused: %w", command.Exit{Program: "git", Code: 128})
 
 	err := command.Logged(chatty{text: "remote: denied\n", err: wrapped}, &log).Run(t.Context(), command.Command{Name: "git"})
 
-	if err.Error() != "the host refused: git push ended with exit code 128" || command.Code(err) != 128 {
+	if err.Error() != "the host refused: git ended with exit code 128" || command.Code(err) != 128 {
 		t.Errorf("Run = %v, want the wrapping error as it was, with the exit code 128", err)
 	}
 }

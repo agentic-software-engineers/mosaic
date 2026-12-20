@@ -143,7 +143,7 @@ func TestExitCodeIsTheCodeOfTheKindOfAnError(t *testing.T) {
 		{nil, 0},
 		{errors.New("the disk is full"), 1},
 		{fault.Failed("the repo is empty"), 1},
-		{command.Exit{Command: "git clone", Code: 128}, 1},
+		{command.Exit{Program: "git", Code: 128}, 1},
 		{fault.Invalid("a value breaks a rule"), 2},
 		{cli.ErrUsage, 2},
 		{fault.NotExist("no such project"), 3},
