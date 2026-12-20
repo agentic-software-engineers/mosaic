@@ -4,7 +4,8 @@
     "config:recommended",
     "abandonments:recommended",
     ":configMigration",
-    "helpers:pinGitHubActionDigestsToSemver"
+    "helpers:pinGitHubActionDigestsToSemver",
+    "customManagers:dockerfileVersions"
   ],
   "labels": ["bot:dependencies"],
   "semanticCommits": "enabled",
@@ -124,6 +125,11 @@
       "description": "release-please's action and its config schema update together.",
       "matchPackageNames": ["googleapis/release-please-action", "release-please"],
       "groupName": "release-please"
+    },
+    {
+      "description": "A new version of Claude Code is proposed as soon as it is out.",
+      "matchPackageNames": ["@anthropic-ai/claude-code"],
+      "minimumReleaseAge": "0 days"
     }
   ]
 }
