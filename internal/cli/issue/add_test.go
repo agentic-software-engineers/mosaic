@@ -104,7 +104,7 @@ func TestAddRefusesWhatIsWrongAndEntersNothing(t *testing.T) {
 		{"a description of spaces", []string{"add", "shop", "--title", "Notes", "--description", "  ", "--branch", "feat/notes"}, issue.ErrDescription},
 		{"the main branch", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "main"}, issue.ErrBranch},
 		{"a branch with a type that is none", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feature/notes"}, issue.ErrBranch},
-		{"a document that is missing", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", filepath.Join(folder, "missing.txt")}, os.ErrNotExist},
+		{"a document that is missing", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", filepath.Join(folder, "missing.txt")}, issue.ErrNoInput},
 		{"a document that is a folder", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", folder}, issue.ErrInput},
 		{"two documents of the same name", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", document(t, "sketch.txt")}, issue.ErrInputExists},
 		{"a wrong document behind a right one", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", folder}, issue.ErrInput},

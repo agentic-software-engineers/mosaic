@@ -42,6 +42,9 @@ var ErrBranch = fault.Invalid("the branch of an issue is <type>/<name>: the type
 // ErrPullRequest is the error for a pull request address that is no https address.
 var ErrPullRequest = fault.Invalid("the pull request of an issue is an https address of at most 255 characters")
 
+// ErrNoInput is the error for a document that does not exist.
+var ErrNoInput = fault.NotExist("no such document")
+
 // ErrInput is the error for a document that is not a file.
 var ErrInput = fault.Invalid("a document of an issue is a file")
 
@@ -341,6 +344,9 @@ func CheckInputs(files []string) error {
 // checkInput checks that a document is a file of at most 10 MB.
 func checkInput(file string) error {
 	info, err := os.Stat(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: %s", ErrNoInput, file)
+	}
 	if err != nil {
 		return err
 	}
