@@ -61,12 +61,28 @@ func WriteJSON(path string, value any) error {
 	return Write(path, append(data, '\n'))
 }
 
-// Write writes a file and makes the folders above it.
-func Write(path string, data []byte) error {
+// Write writes a file and makes the folders above it. The content goes into a file beside it first, which then
+// takes the name: under the name lies the old file or the new one, never a part of one.
+func Write(path string, data []byte) (err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o600)
+	// Only the owner reads and writes a file made this way.
+	beside, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(beside.Name()))
+		}
+	}()
+	// Sync puts the content on the disk before the name changes.
+	_, err = beside.Write(data)
+	if err = errors.Join(err, beside.Sync(), beside.Close()); err != nil {
+		return err
+	}
+	return os.Rename(beside.Name(), path)
 }
 
 // ReadJSON reads a JSON file into a value.
