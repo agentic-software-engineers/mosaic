@@ -115,6 +115,25 @@ func TestTheSettingsOfClaudeCodeInPlainFixWhatARunWorksWith(t *testing.T) {
 	}
 }
 
+func TestTheServicesOfEveryStackTakeTheValuesOfTheProgram(t *testing.T) {
+	for _, name := range stack.Names() {
+		files, err := stack.Files(name)
+		if err != nil {
+			t.Fatalf("Files = %v", err)
+		}
+		services, err := fs.ReadFile(files, "compose.yaml")
+		if err != nil {
+			t.Fatalf("the services of %s give %v", name, err)
+		}
+		// What the program writes into stack/.env for every stack: no stack names an image or a time of its own.
+		for _, value := range []string{"${MOSAIC_IMAGE", "${MOSAIC_AUTHOR_NAME", "${MOSAIC_AUTHOR_EMAIL", "${MOSAIC_LIFETIME"} {
+			if !strings.Contains(string(services), value) {
+				t.Errorf("the services of the stack %s do not read %s}", name, value)
+			}
+		}
+	}
+}
+
 func TestFilesOfOneStackHoldNoOtherStack(t *testing.T) {
 	files, err := stack.Files("plain")
 	if err != nil {

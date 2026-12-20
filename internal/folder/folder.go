@@ -6,7 +6,7 @@
 //
 //	work/<name>/repo/                 the code of the project, as Git cloned it: no container sees it
 //	work/<name>/stack/compose.yaml    the services of the stack
-//	work/<name>/stack/.env            the image they start from and the name for the commits of the agent
+//	work/<name>/stack/.env            the image they start from, the name for the commits and the time they live
 //
 // Every step is one command of git, docker or the program of the Git host, the same a developer would type by
 // hand. A step says whether it succeeded by the exit code of its command, never by what the command printed.
@@ -22,6 +22,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
@@ -148,19 +149,19 @@ func (f Folder) Switch(ctx context.Context, branch string) (made bool, err error
 }
 
 // Start writes the files of the stack beside the code, starts the services of the stack and waits until they
-// run. The commits of the agent are written for the given author. Services the repo brings itself are not
-// started.
-func (f Folder) Start(ctx context.Context, author host.Account) error {
-	if err := f.writeStack(author); err != nil {
+// run. The commits of the agent are written for the given author, and the containers end by themselves after
+// the given time. Services the repo brings itself are not started.
+func (f Folder) Start(ctx context.Context, author host.Account, lifetime time.Duration) error {
+	if err := f.writeStack(author, lifetime); err != nil {
 		return err
 	}
 	return f.Runner.Run(ctx, f.compose("up", "--detach", "--wait", "--wait-timeout", startTimeout))
 }
 
-// writeStack writes the services of the stack and the values they need from Mosaic: the image and the author of
-// the commits. The name stands in single quotes, which keep a space in it; the host block lets no name through
-// that holds a quote.
-func (f Folder) writeStack(author host.Account) error {
+// writeStack writes the services of the stack and the values they need from Mosaic: the image, the author of the
+// commits and the time the containers live, in seconds. The name stands in single quotes, which keep a space in
+// it; the host block lets no name through that holds a quote.
+func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 	files, err := stack.Files(f.Project.Stack)
 	if err != nil {
 		return err
@@ -172,7 +173,8 @@ func (f Folder) writeStack(author host.Account) error {
 	if err := store.Write(f.stackFile(composeFile), services); err != nil {
 		return err
 	}
-	values := fmt.Sprintf("MOSAIC_IMAGE=%s\nMOSAIC_AUTHOR_NAME='%s'\nMOSAIC_AUTHOR_EMAIL=%s\n", f.Image, author.Name, author.Email)
+	values := fmt.Sprintf("MOSAIC_IMAGE=%s\nMOSAIC_AUTHOR_NAME='%s'\nMOSAIC_AUTHOR_EMAIL=%s\nMOSAIC_LIFETIME=%d\n",
+		f.Image, author.Name, author.Email, int(lifetime.Seconds()))
 	return store.Write(f.stackFile(valuesFile), []byte(values))
 }
 

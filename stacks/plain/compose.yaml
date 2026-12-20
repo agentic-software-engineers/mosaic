@@ -5,7 +5,7 @@
 #
 #   <project>/repo/                 the code of the project, as Git cloned it
 #   <project>/stack/compose.yaml    this file
-#   <project>/stack/.env            MOSAIC_IMAGE, MOSAIC_AUTHOR_NAME, MOSAIC_AUTHOR_EMAIL
+#   <project>/stack/.env            MOSAIC_IMAGE, MOSAIC_AUTHOR_NAME, MOSAIC_AUTHOR_EMAIL, MOSAIC_LIFETIME
 #
 #   docker compose --env-file stack/.env --file stack/compose.yaml up
 #
@@ -17,10 +17,10 @@ services:
     # The container the coding agent works in.
     app:
         image: ${MOSAIC_IMAGE:?set by the program mosaic in stack/.env}
-        # The container only waits: the program mosaic runs every command in it. After 90 minutes it ends by
-        # itself, with everything that runs in it. The program stops the agent after 60 minutes: this is the net
-        # below, for a program that is gone before then.
-        command: ["sleep", "5400"]
+        # The container only waits: the program mosaic runs every command in it. After the seconds the program
+        # names it ends by itself, with everything that runs in it. The program stops the agent before that:
+        # this is the net below, for a program that is gone before then.
+        command: ["sleep", "${MOSAIC_LIFETIME:?set by the program mosaic in stack/.env}"]
         # Hands signals on to the command, so the container stops at once.
         init: true
         working_dir: /workspace

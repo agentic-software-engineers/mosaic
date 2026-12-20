@@ -5,13 +5,10 @@ import (
 	"context"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -25,7 +22,6 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
-	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
@@ -363,24 +359,21 @@ func TestRunHandsBackAStopOfTheRunItselfAsAStopWhileTheAgentWorks(t *testing.T) 
 	}
 }
 
-func TestTheContainerOfPlainLivesLongerThanTheAgentGets(t *testing.T) {
-	files, err := stack.Files("plain")
-	if err != nil {
-		t.Fatalf("Files = %v", err)
-	}
-	services, err := fs.ReadFile(files, "compose.yaml")
-	if err != nil {
-		t.Fatalf("the services give %v", err)
-	}
+func TestRunLetsTheContainerLiveHalfAnHourLongerThanTheAgentGets(t *testing.T) {
+	b := newBench(t)
+	b.flow.AgentTime = 60 * time.Minute
+	values := ""
+	// The values are gone with the folder at the end of the run: they are read while the services start.
+	b.machine.On(b.compose()+" up", func(context.Context, command.Command) error {
+		written, err := os.ReadFile(filepath.Join(b.path, "stack", ".env"))
+		values = string(written)
+		return err
+	})
 
-	found := regexp.MustCompile(`command: \["sleep", "([0-9]+)"\]`).FindSubmatch(services)
+	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if found == nil {
-		t.Fatalf("the services of plain name no time the container lives")
-	}
-	seconds, err := strconv.Atoi(string(found[1]))
-	if lives := time.Duration(seconds) * time.Second; err != nil || lives != 90*time.Minute || lives <= flow.AgentTime {
-		t.Errorf("the container lives %s, %v, and the agent gets %s, want 90 minutes for the container and less for the agent", lives, err, flow.AgentTime)
+	if err != nil || !strings.Contains(values, "\nMOSAIC_LIFETIME=5400\n") {
+		t.Errorf("Run = %v with the values %q, want the container to live 90 minutes for an agent that gets 60", err, values)
 	}
 }
 

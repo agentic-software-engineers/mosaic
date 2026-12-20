@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
@@ -250,7 +251,7 @@ func written(t *testing.T, f folder.Folder, name string) string {
 func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	f, _, _ := open(t)
 
-	err := f.Start(t.Context(), author)
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -263,7 +264,9 @@ func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	// The name stands in single quotes, so that the space in it stays.
 	want := "MOSAIC_IMAGE=" + stackImage + "\n" +
 		"MOSAIC_AUTHOR_NAME='Shop Developer'\n" +
-		"MOSAIC_AUTHOR_EMAIL=12345+shop-dev@users.noreply.example.com\n"
+		"MOSAIC_AUTHOR_EMAIL=12345+shop-dev@users.noreply.example.com\n" +
+		// The time the containers live, in seconds.
+		"MOSAIC_LIFETIME=5400\n"
 	if got := written(t, f, ".env"); got != want {
 		t.Errorf("stack/.env reads %q, want %q", got, want)
 	}
@@ -276,7 +279,7 @@ func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 func TestStartStartsTheServicesOfTheStackAndWaitsForThem(t *testing.T) {
 	f, machine, _ := open(t)
 
-	err := f.Start(t.Context(), author)
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -290,7 +293,7 @@ func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
 	f, machine, _ := open(t)
 	f.Project.Stack = "rust"
 
-	err := f.Start(t.Context(), author)
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if !errors.Is(err, stack.ErrNoStack) || len(machine.Calls) != 0 {
 		t.Errorf("Start = %v after the commands %q, want %v and no command", err, machine.Calls, stack.ErrNoStack)
@@ -631,7 +634,7 @@ func TestCheckRunsTheCheckOfTheStackInTheAppContainer(t *testing.T) {
 
 func TestStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
 	steps := map[string]func(folder.Folder) error{
-		"Start": func(f folder.Folder) error { return f.Start(t.Context(), author) },
+		"Start": func(f folder.Folder) error { return f.Start(t.Context(), author, 90*time.Minute) },
 		"Check": func(f folder.Folder) error { return f.Check(t.Context()) },
 	}
 	for name, step := range steps {
