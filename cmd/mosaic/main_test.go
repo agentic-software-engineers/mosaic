@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
@@ -123,6 +125,22 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	}
 	if lines[1] != "    remote: Not Found" || lines[2] != "    fatal: repository \\x1b[31mnot found" {
 		t.Errorf("below the error stand %q and %q, want the last lines of git, set in, with the control character made visible", lines[1], lines[2])
+	}
+}
+
+func TestReportPrintsEveryErrorOfSeveralInALineOfItsOwn(t *testing.T) {
+	var errOut bytes.Buffer
+	clone := fmt.Errorf("Clone the repo: %w", command.Exit{Program: "git", Code: 128, Said: "fatal: repository not found"})
+	stop := fmt.Errorf("Stop the services: %w", command.Exit{Program: "docker", Code: 1, Said: "Cannot connect to the Docker daemon"})
+
+	report(&errOut, errors.Join(errors.Join(clone, stop), nil))
+
+	want := "✗ Clone the repo: git ended with exit code 128\n" +
+		"    fatal: repository not found\n" +
+		"✗ Stop the services: docker ended with exit code 1\n" +
+		"    Cannot connect to the Docker daemon\n"
+	if errOut.String() != want {
+		t.Errorf("report printed\n%s\nwant\n%s", errOut.String(), want)
 	}
 }
 
