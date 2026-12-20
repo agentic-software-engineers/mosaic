@@ -108,7 +108,7 @@ func (b *bench) commands() []string {
 		compose + " exec --no-TTY app git bundle create --quiet - " + commandtest.Commit + "..feat/notes",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
 		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
-		"gh pr create --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
+		"gh pr create --repo example.com/team/shop --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
 		b.remove(),
 	}
 }

@@ -134,19 +134,50 @@ func TestAccountRefusesARepoThatNamesNoServerAndHandsBackAFailureOfTheProgram(t 
 	}
 }
 
-func TestPullRequestAsksTheProgramOfTheHostToOpenOneForTheBranch(t *testing.T) {
-	c := github(t).PullRequest("/work/shop/repo", "feat/notes", "--web", "/store/issue.md")
+func TestPullRequestAsksTheProgramOfTheHostToOpenOneForTheBranchAtTheRepoOfTheProject(t *testing.T) {
+	c, err := github(t).PullRequest("/work/shop/repo", "https://github.com/team/shop.git", "feat/notes", "--web", "/store/issue.md")
 
 	// A title that looks like a switch stays the title.
-	want := "gh pr create --head feat/notes --title=--web --body-file /store/issue.md"
-	if c.String() != want || c.Dir != "/work/shop/repo" {
-		t.Errorf("PullRequest = %q in %q, want %q in the repo", c, c.Dir, want)
+	want := "gh pr create --repo github.com/team/shop --head feat/notes --title=--web --body-file /store/issue.md"
+	if err != nil || c.String() != want || c.Dir != "/work/shop/repo" {
+		t.Errorf("PullRequest = %q in %q, %v, want %q in the repo", c, c.Dir, err, want)
+	}
+}
+
+func TestPullRequestNamesTheRepoOfEveryFormOfAnAddress(t *testing.T) {
+	for address, want := range map[string]string{
+		"https://github.com/team/shop.git":     "github.com/team/shop",
+		"https://github.com/team/shop":         "github.com/team/shop",
+		"https://github.com/team/shop/":        "github.com/team/shop",
+		"https://git.example.com/Team/my.shop": "git.example.com/Team/my.shop",
+		"https://github.com:443/team/shop.git": "github.com/team/shop",
+	} {
+		c, err := github(t).PullRequest("/work/shop/repo", address, "feat/notes", "Notes", "/store/issue.md")
+		if err != nil || c.Args[3] != want {
+			t.Errorf("PullRequest for %q names %q, %v, want %q", address, c.Args, err, want)
+		}
+	}
+}
+
+func TestPullRequestRefusesAnAddressThatNamesNoOwnerAndRepo(t *testing.T) {
+	for _, address := range []string{
+		"https://github.com/shop.git",
+		"https://github.com/team/shop/tree/main",
+		"https://github.com/team/../shop",
+		"https://GitHub.com/team/shop.git",
+		"https://github.com",
+		"://",
+	} {
+		if _, err := github(t).PullRequest("/work/shop/repo", address, "feat/notes", "Notes", "/store/issue.md"); !errors.Is(err, host.ErrRepo) {
+			t.Errorf("PullRequest for %q = %v, want %v", address, err, host.ErrRepo)
+		}
 	}
 }
 
 func TestEveryErrorOfAHostHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		host.ErrNoHost:  fault.ErrInvalid,
+		host.ErrRepo:    fault.ErrInvalid,
 		host.ErrAccount: fault.ErrFailed,
 	}
 	for err, kind := range kinds {
