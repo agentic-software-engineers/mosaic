@@ -435,8 +435,26 @@ func TestRunHandsBackAStopOfTheRunItselfAsAStopWhileTheAgentWorks(t *testing.T) 
 
 	err := b.flow.Run(ctx, "shop", "001")
 
-	if !errors.Is(err, context.Canceled) || errors.Is(err, flow.ErrAgentTime) {
-		t.Errorf("Run = %v, want the stop and no word about the time of the agent", err)
+	want := "Let the agent work: Mosaic was stopped"
+	if !errors.Is(err, context.Canceled) || errors.Is(err, flow.ErrAgentTime) || err.Error() != want {
+		t.Errorf("Run = %v, want %q: the stop and no word about the time of the agent", err, want)
+	}
+}
+
+func TestRunSaysThatAStepDidNotEndInItsTime(t *testing.T) {
+	b := newBench(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Millisecond)
+	defer cancel()
+	b.machine.On(b.compose()+" up", func(ctx context.Context, _ command.Command) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+
+	err := b.flow.Run(ctx, "shop", "001")
+
+	want := "Start the services: it did not end in its time"
+	if !errors.Is(err, context.DeadlineExceeded) || err.Error() != want {
+		t.Errorf("Run = %v, want %q", err, want)
 	}
 }
 
