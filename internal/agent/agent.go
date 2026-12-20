@@ -84,7 +84,11 @@ func (a Agent) CheckSignIn(getenv func(string) string) error {
 			return nil
 		}
 	}
-	return fmt.Errorf("%w: set %s", ErrSignIn, strings.Join(a.signIn, " or "))
+	if len(a.signIn) == 1 {
+		return fmt.Errorf("%w: %s is not set", ErrSignIn, a.signIn[0])
+	}
+	last := len(a.signIn) - 1
+	return fmt.Errorf("%w: neither %s nor %s is set", ErrSignIn, strings.Join(a.signIn[:last], ", "), a.signIn[last])
 }
 
 // Task is what the agent is told to do for one issue: the text of the issue, the file that holds this text, the
