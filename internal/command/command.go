@@ -65,6 +65,11 @@ func (e Exit) Error() string {
 	return fmt.Sprintf("%s ended with exit code %d", e.Command, e.Code)
 }
 
+// Unwrap gives the kind of the error: a program that ended with an error is a step that failed.
+func (e Exit) Unwrap() error {
+	return fault.ErrFailed
+}
+
 // Code is the exit code an error of a Runner stands for: 0 for no error, the code of an Exit, and -1 for every
 // other error.
 func Code(err error) int {

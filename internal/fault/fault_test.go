@@ -9,8 +9,9 @@ import (
 )
 
 func TestEveryNewErrorHasItsTextAndItsKind(t *testing.T) {
-	kinds := []error{fault.ErrNotExist, fault.ErrInvalid, fault.ErrExists, fault.ErrTooLarge, fault.ErrBusy, fault.ErrUnavailable}
+	kinds := []error{fault.ErrFailed, fault.ErrNotExist, fault.ErrInvalid, fault.ErrExists, fault.ErrTooLarge, fault.ErrBusy, fault.ErrUnavailable}
 	made := []error{
+		fault.Failed("the repo is empty"),
 		fault.NotExist("no such project"),
 		fault.Invalid("a name has small letters"),
 		fault.Exists("the issue has a document of this name"),
@@ -26,7 +27,7 @@ func TestEveryNewErrorHasItsTextAndItsKind(t *testing.T) {
 			}
 		}
 	}
-	if got := made[0].Error(); got != "no such project" {
+	if got := made[1].Error(); got != "no such project" {
 		t.Errorf("Error() = %q, want the text the error was made with", got)
 	}
 }

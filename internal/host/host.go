@@ -17,7 +17,7 @@ import (
 var ErrNoHost = fault.Invalid("no such kind of Git host")
 
 // ErrAccount is the error for an answer of the host that does not name the account of its sign-in.
-var ErrAccount = fault.Unavailable("the Git host did not say whom its sign-in belongs to")
+var ErrAccount = fault.Failed("the Git host did not say whom its sign-in belongs to")
 
 var (
 	accountID    = regexp.MustCompile(`^[0-9]{1,20}$`)

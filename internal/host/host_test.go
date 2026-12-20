@@ -147,7 +147,7 @@ func TestPullRequestAsksTheProgramOfTheHostToOpenOneForTheBranch(t *testing.T) {
 func TestEveryErrorOfAHostHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		host.ErrNoHost:  fault.ErrInvalid,
-		host.ErrAccount: fault.ErrUnavailable,
+		host.ErrAccount: fault.ErrFailed,
 	}
 	for err, kind := range kinds {
 		if !errors.Is(err, kind) {
