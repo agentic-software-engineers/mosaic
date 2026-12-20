@@ -9,7 +9,7 @@ import (
 )
 
 // Visible is a writer that hands text on to another writer with its control characters made visible: an escape
-// character arrives as the four characters \x1b and cannot steer a terminal. Line breaks and tabs stay.
+// character arrives as the four characters \x1b. Line breaks and tabs stay.
 func Visible(to io.Writer) io.Writer {
 	return &visible{to: to}
 }

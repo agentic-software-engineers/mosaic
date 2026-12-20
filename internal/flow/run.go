@@ -28,8 +28,8 @@ type job struct {
 	// descriptionFile is the file of the description, which becomes the description of the pull request.
 	descriptionFile string
 	agent           agent.Agent
-	// author is whom the commits of the agent are written for: the account of the sign-in at the Git host. That
-	// account pushes the commits, so author and pusher are always the same.
+	// author is whom the commits of the agent are written for: the account of the sign-in at the Git host, which
+	// also pushes them.
 	author host.Account
 }
 
@@ -97,8 +97,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closingTime)
 	defer cancel()
 	if err != nil {
-		// A run that fails leaves everything as it is, so that the next run of the issue goes on at the step
-		// that failed. Only the containers are stopped: nothing works on in them unseen.
+		// A run that fails leaves everything as it is. Only the containers are stopped.
 		if _, missing := os.Stat(opened.Path); missing != nil {
 			return err
 		}
@@ -120,7 +119,7 @@ func (f Flow) prepare(projectName, issueNumber string) (p project.Project, work 
 		return p, work, "", err
 	}
 	given := work.issue
-	// The file of the issue may have been changed by hand or by an agent since it was entered.
+	// The issue is checked as its file is now.
 	if err := given.Check(); err != nil {
 		return p, work, "", err
 	}
@@ -152,8 +151,8 @@ func (f Flow) prepare(projectName, issueNumber string) (p project.Project, work 
 
 // claim looks at what the last run of the project left in its folder, for a run of the given issue. Only whoever
 // holds the lock of the project may call it. It hands back the progress the run goes on from, whether that is the
-// progress of an earlier run of this issue, and the issue whose folder is to be taken away first. A folder of
-// another issue that is not built stays as it is: that issue is run to its end first.
+// progress of an earlier run of this issue, and the issue whose folder is to be taken away first. It refuses a
+// folder of another issue that is not built.
 func (f Flow) claim(projectName, issueNumber string) (left progress, resumed bool, leftBy string, err error) {
 	workDir, err := project.WorkDir(f.Store, projectName)
 	if err != nil {
@@ -170,17 +169,16 @@ func (f Flow) claim(projectName, issueNumber string) (left progress, resumed boo
 	if other.State != issue.StateBuilt {
 		return left, false, "", fmt.Errorf("%w: %s", ErrUnfinished, left.Issue)
 	}
-	// The folder of a built issue is only waiting to be taken away: the run takes it away first.
+	// The folder of a built issue is taken away first.
 	return progress{Issue: issueNumber, file: left.file}, false, left.Issue, nil
 }
 
 // endedEarly is the reason of a run that Mosaic did not see the end of.
 const endedEarly = "Mosaic ended before the run did"
 
-// settle writes down the end of every run of the project that never ended, because Mosaic was stopped hard while
-// it was going. Whoever holds the lock of the project knows that no run of it is going: an issue that still says
-// building is left over. Its open runs become broken, and so does the issue, as after every run that did not go
-// through.
+// settle writes down the end of every run of the project that never ended because Mosaic was stopped hard. Only
+// whoever holds the lock of the project may call it: an issue that still says building is then left over. Its
+// open runs and the issue become broken.
 func (f Flow) settle(projectName string) error {
 	issues, err := issue.List(f.Store, projectName)
 	if err != nil {
@@ -288,7 +286,7 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 		{name: "Hand the issue to the container", do: func(ctx context.Context) error {
 			return opened.HandInIssue(ctx, text, work.documentsDir, work.documents)
 		}},
-		// The agent works again until its commits are fetched: a run that ends without them is not done.
+		// The agent works again in every run until its commits are fetched.
 		{name: "Let the agent work", until: fetch, do: func(ctx context.Context) error {
 			// The agent gets its time and no more. A stop of the run itself stays a stop.
 			timed, cancel := context.WithTimeout(ctx, f.AgentTime)
@@ -307,7 +305,7 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 		once(fetch, func(ctx context.Context) error { return opened.FetchCommits(ctx, given.Branch) }),
 		once("Push the branch "+given.Branch, func(ctx context.Context) error { return opened.Push(ctx, given.Branch) }),
 		once("Open the pull request", func(ctx context.Context) (err error) {
-			// An issue that was built before has its pull request: the push added the new commits to it.
+			// An issue that has a pull request gets no second one: the push added the commits to it.
 			if work.issue.PullRequest != "" {
 				return f.note("It is open already: %s", work.issue.PullRequest)
 			}

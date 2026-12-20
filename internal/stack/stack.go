@@ -36,7 +36,7 @@ func Files(name string) (fs.FS, error) {
 
 // Names lists the stacks Mosaic brings along, in the order of their names.
 func Names() []string {
-	// The folders of the stacks are part of the program: reading them does not fail.
+	// Reading the folders built into the program does not fail.
 	entries, _ := stacks.Files.ReadDir(".")
 	names := make([]string, 0, len(entries))
 	for _, entry := range entries {

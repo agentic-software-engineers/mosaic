@@ -22,9 +22,9 @@ func (System) Run(ctx context.Context, c Command) error {
 	cmd.Stdin = c.In
 	cmd.Stdout = c.Out
 	cmd.Stderr = c.Err
-	// Of two entries of one name the program gets the later one: Set wins over the environment.
+	// Set comes last and wins over a variable of the same name in the environment.
 	cmd.Env = append(os.Environ(), c.Set...)
-	// A group of its own, so that stopping reaches everything the program started.
+	// The program gets a process group of its own. Cancel sends SIGTERM to the whole group.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
 		return syscall.Kill(-cmd.Process.Pid, syscall.SIGTERM)

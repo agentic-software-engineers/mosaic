@@ -34,7 +34,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-// ErrEmpty is the error for a repo without a commit: it has no state a branch could start from.
+// ErrEmpty is the error for a repo without a commit.
 var ErrEmpty = fault.Failed("the repo is empty: it needs a first commit before an issue can be built")
 
 // startTimeout is how many seconds the services of a folder get to start.
@@ -88,7 +88,7 @@ type Folder struct {
 	Host host.Host
 	// Image is the image of the project's stack.
 	Image string
-	// Name names the containers, networks and volumes of the folder, so that they meet no others on the machine.
+	// Name is the name of the containers, networks and volumes of the folder: mosaic-<12 hex characters>.
 	Name   string
 	Runner command.Runner
 }
@@ -103,8 +103,7 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	if err != nil {
 		return Folder{}, err
 	}
-	// The same project in the same store always gets the same name, so its containers are found again. The path
-	// of the store is part of it: two stores can each hold a project of one name.
+	// The name comes from the path of the store and the name of the project.
 	mark := sha256.Sum256([]byte(s.Path() + "\x00" + p.Name))
 	return Folder{Path: path, Project: p, Host: at, Image: image, Name: fmt.Sprintf("mosaic-%x", mark[:6]), Runner: r}, nil
 }
@@ -114,8 +113,8 @@ func (f Folder) Repo() string {
 	return filepath.Join(f.Path, repoDir)
 }
 
-// Clone fetches the code of the project into the folder. A repo without a commit is refused: it has no state a
-// branch could start from. A clone that an earlier try left half done is made anew.
+// Clone fetches the code of the project into the folder. A repo without a commit is refused. A clone that an
+// earlier try left half done is made anew.
 func (f Folder) Clone(ctx context.Context) error {
 	clone, err := f.Host.Git(f.Path, "clone", "--quiet").WithValues(f.Project.Repo, f.Repo())
 	if err != nil {
@@ -169,8 +168,8 @@ func (f Folder) Start(ctx context.Context, author host.Account, lifetime time.Du
 }
 
 // writeStack writes the services of the stack and the values they need from Mosaic: the image, the author of the
-// commits and the time the containers live, in seconds. The name stands in single quotes, which keep a space in
-// it; the host block lets no name through that holds a quote.
+// commits and the time the containers live, in seconds. The name stands in single quotes; host.Account passes no
+// name that holds a quote.
 func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 	files, err := stack.Files(f.Project.Stack)
 	if err != nil {
@@ -189,8 +188,8 @@ func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 }
 
 // HandIn brings the code into the app container, on the branch of the issue. Git packs the branch into a bundle,
-// the bundle goes into the container, and Git in the container clones from it into the folder of the code: so the
-// code there belongs to the user of the container. What an earlier try left in that folder is emptied first.
+// the bundle goes into the container, and Git in the container clones from it into the folder of the code, as the
+// user of the container. What an earlier try left in that folder is emptied first.
 func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
@@ -202,7 +201,7 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := f.put(ctx, bundleFile, bundle); err != nil {
 		return err
 	}
-	// The bundle is deleted once it is cloned: the container holds the code once.
+	// The bundle is deleted once it is cloned.
 	clone := `find ` + codeDir + ` -mindepth 1 -delete && git clone --quiet --branch "$1" ` + bundleFile + ` ` + codeDir + ` && rm ` + bundleFile
 	return f.Runner.Run(ctx, f.exec(nil, "sh", "-c", clone, "sh", branch))
 }
@@ -288,9 +287,8 @@ func (f Folder) stackFile(name string) string {
 
 // FetchCommits brings the commits of the agent out of the app container and onto the branch in the repo. Git in
 // the container packs what the branch gained since the code was handed in and prints the bundle, which is written
-// to a file beside the repo, and Git in the repo takes the commits from it. A bundle holds commits only: no
-// setting and no hook of the container reaches the repo. A branch the agent rewrote instead of adding to is
-// refused.
+// to a file beside the repo, and Git in the repo takes the commits from it. A bundle holds commits only. A branch
+// the agent rewrote instead of adding to is refused.
 func (f Folder) FetchCommits(ctx context.Context, branch string) (err error) {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
@@ -343,7 +341,7 @@ func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionF
 	if err != nil {
 		return "", err
 	}
-	// The address comes from outside: it is checked before it is kept or shown.
+	// The address is checked before it is kept or shown.
 	if err := issue.CheckPullRequest(address); err != nil {
 		return "", err
 	}
@@ -363,13 +361,13 @@ func (f Folder) Stop(ctx context.Context) error {
 }
 
 // Remove stops the containers of the folder, drops their data and deletes the folder. It finds the containers by
-// their name alone, so it also removes what is left of a folder that is gone already.
+// their name alone, also when the folder is gone already.
 func (f Folder) Remove(ctx context.Context) error {
 	parent := filepath.Dir(f.Path)
 	if err := os.MkdirAll(parent, 0o750); err != nil {
 		return err
 	}
-	// From the folder above, without a file of the project: what the repo holds is not read for this.
+	// It runs from the folder above, without a file of the project.
 	down := command.Command{
 		Dir:  parent,
 		Name: "docker",
@@ -378,7 +376,7 @@ func (f Folder) Remove(ctx context.Context) error {
 	if err := f.Runner.Run(ctx, down); err != nil {
 		return err
 	}
-	// No container writes into the folder: Mosaic made every file in it and deletes them itself.
+	// Mosaic made every file in the folder and deletes them itself.
 	return os.RemoveAll(f.Path)
 }
 

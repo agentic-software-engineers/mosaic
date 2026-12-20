@@ -30,17 +30,14 @@ var ErrHome = fault.Invalid("MOSAIC_HOME is a full path, from the root folder on
 // App is what every command works with.
 type App struct {
 	// Out takes what a command has to say.
-	Out io.Writer
-	// Store is the folder Mosaic keeps its files in.
+	Out   io.Writer
 	Store *store.Store
 	// Runner runs the programs of the machine: git, docker and the program of the Git host.
 	Runner command.Runner
-	// Getenv reads a variable of the environment Mosaic runs in.
 	Getenv func(string) string
 }
 
-// CheckCage checks that Mosaic runs in a cage of o3s. o3s keeps the secrets out of the cage and decides what the
-// cage reaches in the network. Mosaic builds on both and brings no guard of its own for them.
+// CheckCage returns ErrNoCage when Mosaic does not run in a cage of o3s: O3S_MARKER is not set.
 func (a *App) CheckCage() error {
 	if a.Getenv(cageVariable) == "" {
 		return ErrNoCage

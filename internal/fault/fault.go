@@ -1,5 +1,5 @@
-// Package fault names the kinds of errors Mosaic tells apart. Every error of a building block is of one kind, so
-// whoever gets an error can ask for its kind without knowing each single error.
+// Package fault names the kinds of errors Mosaic tells apart. Every error of a building block is of one kind, which
+// errors.Is finds.
 package fault
 
 import "errors"

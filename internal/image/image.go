@@ -15,7 +15,7 @@ import (
 )
 
 // Name is the name of the image of a stack: mosaic-<stack>:<fingerprint of the files of the stack>. Every change
-// of a file gives another name, so an image of this name is always built from the files this program holds.
+// of a file gives another name.
 func Name(stackName string) (string, error) {
 	files, err := stack.Files(stackName)
 	if err != nil {
@@ -74,7 +74,7 @@ func build(ctx context.Context, r command.Runner, files fs.FS, name string) (err
 // change of a name or a content.
 func fingerprint(files fs.FS) (string, error) {
 	sum := sha256.New()
-	// WalkDir visits the files in the order of their names, so the same files always give the same fingerprint.
+	// WalkDir visits the files in the order of their names.
 	err := fs.WalkDir(files, ".", func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
@@ -83,7 +83,7 @@ func fingerprint(files fs.FS) (string, error) {
 		if err != nil {
 			return err
 		}
-		// The length in front of each part keeps a character from moving between a name and a content unseen.
+		// Each part is written with its length in front.
 		for _, part := range [][]byte{[]byte(path), content} {
 			if err := binary.Write(sum, binary.BigEndian, uint64(len(part))); err != nil {
 				return err

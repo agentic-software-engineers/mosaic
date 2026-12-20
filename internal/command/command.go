@@ -34,9 +34,8 @@ func (c Command) String() string {
 	return strings.Join(append([]string{c.Name}, c.Args...), " ")
 }
 
-// WithValues is the command with values from outside added behind its arguments. It is the way for a value that
-// has no check of its own, such as the address of a repo: a value that is empty or starts with a hyphen is
-// refused. A value its own block has checked, such as a branch, stands in Args.
+// WithValues is the command with values from outside added behind its arguments. It refuses a value that is empty
+// or starts with a hyphen.
 func (c Command) WithValues(values ...string) (Command, error) {
 	for _, value := range values {
 		if value == "" || value[0] == '-' {
@@ -57,8 +56,7 @@ type Exit struct {
 	// Program is the name of the program. The whole command stands in the log.
 	Program string
 	Code    int
-	// Said holds the last lines the program printed, where a Runner kept them. They are shown to the developer:
-	// Mosaic never decides by them.
+	// Said holds the last lines the program printed, where a Runner kept them. Mosaic only shows them.
 	Said string
 }
 
@@ -66,7 +64,7 @@ func (e Exit) Error() string {
 	return fmt.Sprintf("%s ended with exit code %d", e.Program, e.Code)
 }
 
-// Unwrap gives the kind of the error: a program that ended with an error is a step that failed.
+// Unwrap returns the kind of the error: fault.ErrFailed.
 func (e Exit) Unwrap() error {
 	return fault.ErrFailed
 }

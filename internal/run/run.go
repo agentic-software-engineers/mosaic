@@ -33,9 +33,7 @@ var ErrResult = fault.Invalid("a run that ended is done or broken, and a run tha
 var ErrReason = fault.Invalid("the reason of a run is one line of at most 500 characters")
 
 const (
-	// maxRuns is the highest number a run of an issue can have.
-	maxRuns = 999
-	// maxReason is the highest count of characters of a reason.
+	maxRuns   = 999
 	maxReason = 500
 )
 

@@ -55,8 +55,7 @@ func Needs(cmd *cobra.Command, names ...string) error {
 	return nil
 }
 
-// FlagError is the error for a switch a command does not have or cannot read. It is given to a command as its
-// way to report such a switch, so that every wrong use has the same form.
+// FlagError is the error for a switch a command does not have or cannot read, in the form of every wrong use.
 func FlagError(cmd *cobra.Command, err error) error {
 	return usage(cmd, err.Error())
 }

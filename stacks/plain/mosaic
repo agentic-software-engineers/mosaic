@@ -16,7 +16,7 @@ die() {
     exit 1
 }
 
-# check passes on a project without a program too: it looks at the environment only.
+# check looks at the environment only.
 check() {
     [ -d /workspace/build/.git ] || die "The code of the project is not in /workspace/build."
     [ -w /workspace/build ] || die "The user $(id -un) may not write to /workspace/build."
