@@ -38,7 +38,8 @@ type job struct {
 // everything away again. A repo that cannot be reached, a stack that does not start or an agent that commits
 // nothing fails the step that needs it, and what the failed program said is in the log of the run. Then nothing
 // is taken away: the folder and the stopped containers stay, a new run of the issue goes on at the step that
-// failed, and no other issue of the project is run before this one is built.
+// failed, and no other issue of the project is run before this one is built. An issue is built once its pull
+// request is open: when the removal after it fails, the next run of the project takes the folder away first.
 func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
@@ -94,8 +95,18 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
+	// The folder of a built issue is only waiting to be taken away: the run takes it away first.
+	leftBy := ""
 	if left.Issue != built.Number {
-		return fmt.Errorf("%w: run issue %s again first", ErrUnfinished, left.Issue)
+		other, err := issue.Read(f.Store, p.Name, left.Issue)
+		if err != nil {
+			return err
+		}
+		if other.State != issue.StateBuilt {
+			return fmt.Errorf("%w: run issue %s again first", ErrUnfinished, left.Issue)
+		}
+		leftBy = left.Issue
+		left, resumed = progress{Issue: built.Number, file: left.file}, false
 	}
 	log, err := f.openLog(p.Name, built.Number+"-run")
 	if err != nil {
@@ -111,6 +122,11 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	if resumed {
 		if err := f.note("Going on where the last run of this issue stopped."); err != nil {
+			return err
+		}
+	}
+	if leftBy != "" {
+		if err := f.walk(ctx, &left, step{name: "Remove what issue " + leftBy + " left", do: opened.Remove}); err != nil {
 			return err
 		}
 	}
@@ -190,8 +206,8 @@ func (f Flow) settle(projectName string) error {
 }
 
 // conclude writes down how a run ended, in the run and in its issue. A run that went through is done and leaves
-// its issue built, with the pull request. Every other run is broken and leaves its issue broken, with the reason
-// in one line.
+// its issue built, with the pull request. Every other run is broken, with the reason in one line, and leaves its
+// issue broken: an issue whose pull request is open stays built.
 func (f Flow) conclude(projectName string, work *job, record run.Run, failed error) error {
 	record.Ended = time.Now().UTC().Truncate(time.Second)
 	record.Result = run.ResultDone
@@ -199,7 +215,9 @@ func (f Flow) conclude(projectName string, work *job, record run.Run, failed err
 	if failed != nil {
 		record.Result = run.ResultBroken
 		record.Reason = run.Reason(failed.Error())
-		work.issue.State = issue.StateBroken
+		if work.issue.PullRequest == "" {
+			work.issue.State = issue.StateBroken
+		}
 	}
 	return errors.Join(
 		run.Save(f.Store, projectName, work.issue.Number, record),
@@ -283,6 +301,11 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 				return f.note("It is open already: %s", work.issue.PullRequest)
 			}
 			if work.issue.PullRequest, err = opened.OpenPullRequest(ctx, built.Branch, built.Title, work.descriptionFile); err != nil {
+				return err
+			}
+			// With its pull request the issue has its result, whatever comes after.
+			work.issue.State = issue.StateBuilt
+			if err := issue.Save(f.Store, opened.Project.Name, work.issue); err != nil {
 				return err
 			}
 			return f.note("%s", work.issue.PullRequest)
