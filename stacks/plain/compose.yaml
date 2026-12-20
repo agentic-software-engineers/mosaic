@@ -17,8 +17,10 @@ services:
     # The container the coding agent works in.
     app:
         image: ${MOSAIC_IMAGE:?set by the program mosaic in stack/.env}
-        # The container only waits: the program mosaic runs every command in it.
-        command: ["sleep", "infinity"]
+        # The container only waits: the program mosaic runs every command in it. After 90 minutes it ends by
+        # itself, with everything that runs in it. The program stops the agent after 60 minutes: this is the net
+        # below, for a program that is gone before then.
+        command: ["sleep", "5400"]
         # Hands signals on to the command, so the container stops at once.
         init: true
         working_dir: /workspace

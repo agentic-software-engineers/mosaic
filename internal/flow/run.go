@@ -3,6 +3,7 @@ package flow
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -139,6 +140,18 @@ func (f Flow) conclude(projectName string, work *job, record run.Run, failed err
 	)
 }
 
+// span says a time in words: in minutes where it is whole minutes, else the way Go writes it.
+func span(d time.Duration) string {
+	switch {
+	case d == time.Minute:
+		return "1 minute"
+	case d > time.Minute && d%time.Minute == 0:
+		return fmt.Sprintf("%d minutes", d/time.Minute)
+	default:
+		return d.String()
+	}
+}
+
 // oneLine is the first line of a text, cut to the given count of characters.
 func oneLine(text string, limit int) string {
 	line, _, _ := strings.Cut(strings.ReplaceAll(text, "\r", ""), "\n")
@@ -205,11 +218,18 @@ func (f Flow) open(opened *folder.Folder, work *job) []step {
 	}
 	return append(steps,
 		step{"Let the agent work", func(ctx context.Context) error {
-			return opened.Work(ctx, folder.Work{
+			// The agent gets its time and no more. A stop of the run itself stays a stop.
+			timed, cancel := context.WithTimeout(ctx, f.AgentTime)
+			defer cancel()
+			err := opened.Work(timed, folder.Work{
 				Command: work.agent.Command(),
 				Task:    agent.Task(built.Title, work.description, folder.Documents, work.documents),
 				Trust:   f.Getenv(folder.TrustVariable),
 			})
+			if errors.Is(timed.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+				return fmt.Errorf("%w: it was stopped after %s", ErrAgentTime, span(f.AgentTime))
+			}
+			return err
 		}},
 		step{"Fetch the commits of the agent", func(ctx context.Context) error { return opened.FetchCommits(ctx, built.Branch) }},
 		step{"Push the branch " + built.Branch, func(ctx context.Context) error { return opened.Push(ctx, built.Branch) }},
