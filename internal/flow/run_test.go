@@ -447,9 +447,8 @@ func TestRunWritesDownThatItIsDoneAndLeavesTheIssueBuilt(t *testing.T) {
 	err := b.flow.Run(t.Context(), "shop", "001")
 
 	record, read := run.Read(b.store, "shop", "001", 1)
-	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || record.Ended.Before(record.Started) ||
-		record.Branch != "feat/notes" || record.PullRequest != "https://example.com/team/shop/pull/7" {
-		t.Errorf("Run = %v and the run reads %+v, %v, want it done with its branch and its pull request", err, record, read)
+	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || record.Ended.Before(record.Started) {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it done without a reason", err, record, read)
 	}
 	built, _ := issue.Read(b.store, "shop", "001")
 	if during != issue.StateBuilding || built.State != issue.StateBuilt || built.PullRequest != "https://example.com/team/shop/pull/7" {
@@ -465,7 +464,7 @@ func TestRunWritesDownWhyItBrokeAndLeavesTheIssueBroken(t *testing.T) {
 
 	record, read := run.Read(b.store, "shop", "001", 1)
 	if err == nil || read != nil || record.Result != run.ResultBroken || !strings.HasPrefix(record.Reason, "Clone the repo: git ") ||
-		!strings.HasSuffix(record.Reason, " ended with exit code 128") || record.Ended.IsZero() || record.PullRequest != "" {
+		!strings.HasSuffix(record.Reason, " ended with exit code 128") || record.Ended.IsZero() {
 		t.Errorf("Run = %v and the run reads %+v, %v, want it broken with the failed step as its reason", err, record, read)
 	}
 	if left, _ := issue.Read(b.store, "shop", "001"); left.State != issue.StateBroken || left.PullRequest != "" {

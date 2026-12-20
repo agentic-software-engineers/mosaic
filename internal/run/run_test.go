@@ -87,13 +87,11 @@ func TestReasonIsTheFirstLineCutToTheLengthARunTakes(t *testing.T) {
 func TestRunIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
 	want := run.Run{
-		Number:      2,
-		Started:     started,
-		Ended:       started.Add(30 * time.Minute),
-		Result:      run.ResultDone,
-		Reason:      "all checks are green",
-		Branch:      "feat/notes",
-		PullRequest: "https://example.com/team/shop/pull/1",
+		Number:  2,
+		Started: started,
+		Ended:   started.Add(30 * time.Minute),
+		Result:  run.ResultBroken,
+		Reason:  "Clone the repo: git ended with exit code 128",
 	}
 	if err := run.Save(s, "shop", "001", want); err != nil {
 		t.Fatalf("Save = %v", err)
@@ -179,10 +177,6 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a result Mosaic no longer has", func(r *run.Run) { r.Result = "stuck" }, run.ErrResult},
 		{"a reason of two lines", func(r *run.Run) { r.Reason = "no Docker\nand more" }, run.ErrReason},
 		{"a reason of 501 characters", func(r *run.Run) { r.Reason = strings.Repeat("ä", 501) }, run.ErrReason},
-		{"a branch that is not one of Mosaic", func(r *run.Run) { r.Branch = "main" }, issue.ErrBranch},
-		{"a branch that starts with a hyphen", func(r *run.Run) { r.Branch = "--force" }, issue.ErrBranch},
-		{"a pull request without https", func(r *run.Run) { r.PullRequest = "http://example.com/pull/1" }, issue.ErrPullRequest},
-		{"a pull request that starts with a hyphen", func(r *run.Run) { r.PullRequest = "--repo=x" }, issue.ErrPullRequest},
 	}
 	for _, c := range cases {
 		root := t.TempDir()

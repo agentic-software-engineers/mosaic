@@ -167,8 +167,6 @@ func (f Flow) settle(projectName string) error {
 // in one line.
 func (f Flow) conclude(projectName string, work *job, record run.Run, failed error) error {
 	record.Ended = time.Now().UTC().Truncate(time.Second)
-	record.Branch = work.issue.Branch
-	record.PullRequest = work.issue.PullRequest
 	record.Result = run.ResultDone
 	work.issue.State = issue.StateBuilt
 	if failed != nil {

@@ -52,16 +52,15 @@ const (
 // results lists every way a run can end.
 var results = []Result{ResultDone, ResultBroken}
 
-// Run is one attempt to build an issue.
+// Run is one attempt to build an issue. The branch and the pull request are those of its issue.
 type Run struct {
 	Number  int       `json:"number"`
 	Started time.Time `json:"started"`
 	// Ended and Result are empty while the run is going.
-	Ended       time.Time `json:"ended,omitzero"`
-	Result      Result    `json:"result,omitempty"`
-	Reason      string    `json:"reason,omitempty"`
-	Branch      string    `json:"branch,omitempty"`
-	PullRequest string    `json:"pull_request,omitempty"`
+	Ended  time.Time `json:"ended,omitzero"`
+	Result Result    `json:"result,omitempty"`
+	// Reason says in one line why a run broke off.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Check checks every value of a run.
@@ -81,16 +80,6 @@ func (r Run) Check() error {
 	}
 	if strings.ContainsAny(r.Reason, "\r\n") || utf8.RuneCountInString(r.Reason) > maxReason {
 		return ErrReason
-	}
-	if r.Branch != "" {
-		if err := issue.CheckBranch(r.Branch); err != nil {
-			return err
-		}
-	}
-	if r.PullRequest != "" {
-		if err := issue.CheckPullRequest(r.PullRequest); err != nil {
-			return err
-		}
 	}
 	return nil
 }
