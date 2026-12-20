@@ -371,7 +371,7 @@ func TestRunRefusesAnIssueWhileAnotherOneOfTheProjectIsNotFinished(t *testing.T)
 
 	err := b.flow.Run(t.Context(), "shop", "002")
 
-	want := "another issue of this project is not finished: run issue 001 again first"
+	want := "another issue of this project is not finished: 001"
 	if !errors.Is(err, flow.ErrUnfinished) || err.Error() != want {
 		t.Fatalf("Run = %v, want %q", err, want)
 	}
