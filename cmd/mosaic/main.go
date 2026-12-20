@@ -69,7 +69,7 @@ func report(errOut io.Writer, err error) {
 // apart splits an error that joins several into these errors, also where joined errors are joined again. Any
 // other error stays one.
 func apart(err error) []error {
-	joined, ok := err.(interface{ Unwrap() []error }) //nolint:errorlint // only an error that joins others is split
+	joined, ok := err.(interface{ Unwrap() []error })
 	if !ok {
 		return []error{err}
 	}
