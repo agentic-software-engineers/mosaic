@@ -611,7 +611,7 @@ func TestOpenPullRequestHandsBackTheAddressTheHostPrints(t *testing.T) {
 	if err != nil || address != "https://example.com/team/shop/pull/7" {
 		t.Fatalf("OpenPullRequest = %q, %v, want the address of the pull request", address, err)
 	}
-	if opened := only(t, machine, "gh pr create --head feat/notes --title=Notes --body-file /store/issue.md"); opened.Dir != f.Repo() {
+	if opened := only(t, machine, "gh pr create --repo example.com/team/shop --head feat/notes --title=Notes --body-file /store/issue.md"); opened.Dir != f.Repo() {
 		t.Errorf("gh ran in %q, want the repo %q", opened.Dir, f.Repo())
 	}
 }

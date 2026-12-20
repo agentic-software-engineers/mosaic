@@ -335,7 +335,11 @@ func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionF
 	if err := issue.CheckBranch(branch); err != nil {
 		return "", err
 	}
-	address, err := command.Output(ctx, f.Runner, f.Host.PullRequest(f.Repo(), branch, title, descriptionFile))
+	open, err := f.Host.PullRequest(f.Repo(), f.Project.Repo, branch, title, descriptionFile)
+	if err != nil {
+		return "", err
+	}
+	address, err := command.Output(ctx, f.Runner, open)
 	if err != nil {
 		return "", err
 	}
