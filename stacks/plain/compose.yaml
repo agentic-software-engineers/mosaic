@@ -23,7 +23,7 @@ services:
         command: ["sleep", "${MOSAIC_LIFETIME:?set by the program mosaic in stack/.env}"]
         # Hands signals on to the command, so the container stops at once.
         init: true
-        working_dir: /workspace
+        working_dir: /workspace/build
         environment:
             # The sign-in of the coding agent. A name without a value takes the value it has on the machine, which
             # in a cage of o3s is a placeholder: the real secret never reaches the container.
@@ -41,10 +41,12 @@ services:
         # Nothing of the image can be changed. Two places take writing, and both are gone with the container.
         read_only: true
         volumes:
-            # The code of the project, on the disk. It belongs to the user agent, as the folder in the image does.
+            # What the program hands in, on the disk: the code of the project in build, the bundle that carries it
+            # in bundle, the issue with its documents in issue. It belongs to the user agent, as the folder in the
+            # image does.
             - /workspace
         tmpfs:
-            # Temporary files, in the memory.
+            # Temporary files and the home folder, in the memory.
             - /tmp
         mem_limit: 1g
         cpus: 1

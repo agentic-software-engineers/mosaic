@@ -17,6 +17,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -60,17 +61,23 @@ var commit = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 // service is the service of a stack in whose container the work is done.
 const service = "app"
 
-// handed is the folder in the app container that takes what the program hands in. It lies in the memory.
-const handed = "/tmp/mosaic"
-
-// Documents is the folder in the app container that takes the documents of an issue.
-const Documents = handed + "/input"
+// The places in the app container that take what the program hands in. All but the last lie in the volume of the
+// container, on the disk.
+const (
+	// codeDir is where the code of the project lies and the agent works.
+	codeDir = "/workspace/build"
+	// bundleFile is the bundle that carries the code in. It lies there until it is cloned.
+	bundleFile = "/workspace/bundle/" + inBundle
+	// IssueFile is the file that holds the title and the description of an issue.
+	IssueFile = "/workspace/issue/issue.md"
+	// Documents is the folder that takes the documents of an issue.
+	Documents = "/workspace/issue/input"
+	// trustFile is the file of certificates the agent is to trust as well. It lies in the memory.
+	trustFile = "/tmp/mosaic/ca.crt"
+)
 
 // noHooks keeps Git from running a hook of the repo.
 const noHooks = "core.hooksPath=/dev/null"
-
-// trustFile is the name in the app container of the file of certificates the agent is to trust as well.
-const trustFile = "ca.crt"
 
 // Folder is the project folder of one piece of work.
 type Folder struct {
@@ -108,10 +115,13 @@ func (f Folder) Repo() string {
 }
 
 // Clone fetches the code of the project into the folder. A repo without a commit is refused: it has no state a
-// branch could start from.
+// branch could start from. A clone that an earlier try left half done is made anew.
 func (f Folder) Clone(ctx context.Context) error {
 	clone, err := f.Host.Git(f.Path, "clone", "--quiet").WithValues(f.Project.Repo, f.Repo())
 	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(f.Repo()); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(f.Path, 0o750); err != nil {
@@ -179,8 +189,8 @@ func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 }
 
 // HandIn brings the code into the app container, on the branch of the issue. Git packs the branch into a bundle,
-// the bundle goes into the container, and Git in the container clones from it into /workspace: so the code there
-// belongs to the user of the container.
+// the bundle goes into the container, and Git in the container clones from it into the folder of the code: so the
+// code there belongs to the user of the container. What an earlier try left in that folder is emptied first.
 func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
@@ -189,18 +199,20 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := f.Runner.Run(ctx, f.git("bundle", "create", "--quiet", bundle, branch)); err != nil {
 		return err
 	}
-	inside := handed + "/" + inBundle
-	if err := f.put(ctx, inside, bundle); err != nil {
+	if err := f.put(ctx, bundleFile, bundle); err != nil {
 		return err
 	}
-	// The bundle is deleted once it is cloned: it lies in the memory of the container.
-	clone := `git clone --quiet --branch "$1" ` + inside + ` /workspace && rm ` + inside
+	// The bundle is deleted once it is cloned: the container holds the code once.
+	clone := `find ` + codeDir + ` -mindepth 1 -delete && git clone --quiet --branch "$1" ` + bundleFile + ` ` + codeDir + ` && rm ` + bundleFile
 	return f.Runner.Run(ctx, f.exec(nil, "sh", "-c", clone, "sh", branch))
 }
 
-// HandInDocuments brings the documents of an issue into the app container: the files of the given names from the
-// given folder of the machine.
-func (f Folder) HandInDocuments(ctx context.Context, dir string, names []string) error {
+// HandInIssue brings an issue into the app container: its text, and its documents, which are the files of the
+// given names from the given folder of the machine.
+func (f Folder) HandInIssue(ctx context.Context, text, dir string, names []string) error {
+	if err := f.write(ctx, IssueFile, strings.NewReader(text)); err != nil {
+		return err
+	}
 	for _, name := range names {
 		if err := f.put(ctx, Documents+"/"+name, filepath.Join(dir, name)); err != nil {
 			return err
@@ -226,27 +238,31 @@ type Work struct {
 func (f Folder) Work(ctx context.Context, w Work) error {
 	var env []string
 	if w.Trust != "" && w.TrustVariable != "" {
-		inside := handed + "/" + trustFile
-		if err := f.put(ctx, inside, w.Trust); err != nil {
+		if err := f.put(ctx, trustFile, w.Trust); err != nil {
 			return err
 		}
-		env = []string{w.TrustVariable + "=" + inside}
+		env = []string{w.TrustVariable + "=" + trustFile}
 	}
 	start := f.exec(env, w.Command...)
 	start.In = strings.NewReader(w.Task)
 	return f.Runner.Run(ctx, start)
 }
 
-// put writes a file of the machine into the app container, at the given path there. The path is given to the
-// shell as a value, never as a part of its script.
+// put writes a file of the machine into the app container, at the given path there.
 func (f Folder) put(ctx context.Context, inside, path string) (err error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
+	return f.write(ctx, inside, file)
+}
+
+// write writes a content into a file of the app container, at the given path there. The path is given to the
+// shell as a value, never as a part of its script.
+func (f Folder) write(ctx context.Context, inside string, content io.Reader) error {
 	write := f.exec(nil, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", inside)
-	write.In = file
+	write.In = content
 	return f.Runner.Run(ctx, write)
 }
 
@@ -333,6 +349,13 @@ func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionF
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
 func (f Folder) Check(ctx context.Context) error {
 	return f.Runner.Run(ctx, f.exec(nil, "mosaic", "check"))
+}
+
+// Stop stops the containers of the folder and keeps them, with their data: whatever ran in them ends, and a
+// later start goes on with what they hold.
+func (f Folder) Stop(ctx context.Context) error {
+	stop := command.Command{Dir: filepath.Dir(f.Path), Name: "docker", Args: []string{"compose", "--project-name", f.Name, "stop"}}
+	return f.Runner.Run(ctx, stop)
 }
 
 // Remove stops the containers of the folder, drops their data and deletes the folder. It finds the containers by

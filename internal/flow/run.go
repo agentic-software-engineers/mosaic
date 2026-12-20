@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/agent"
@@ -34,7 +36,9 @@ type job struct {
 // Run builds one issue of a project, from the clone of the repo to the pull request: it opens the project on the
 // machine, lets the coding agent work on the issue in a container, hands the commits of the agent in, and takes
 // everything away again. A repo that cannot be reached, a stack that does not start or an agent that commits
-// nothing fails the step that needs it, and what the failed program said is in the log of the run.
+// nothing fails the step that needs it, and what the failed program said is in the log of the run. Then nothing
+// is taken away: the folder and the stopped containers stay, a new run of the issue goes on at the step that
+// failed, and no other issue of the project is run before this one is built.
 func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
@@ -47,6 +51,10 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	// The file of the issue may have been changed by hand or by an agent since it was entered.
 	if err := built.Check(); err != nil {
 		return err
+	}
+	// A run gives an issue its result once. What is to be changed about it is a further issue.
+	if built.State == issue.StateBuilt {
+		return fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, built.Number, built.PullRequest)
 	}
 	work := job{issue: built}
 	if work.agent, err = agent.Of(p.Agent); err != nil {
@@ -76,6 +84,19 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 		return err
 	}
 	defer func() { err = errors.Join(err, unlock()) }()
+	// Whoever holds the lock sees what the last run of the project left. A folder that belongs to another issue
+	// stays as it is: that issue is run to its end first.
+	workDir, err := project.WorkDir(f.Store, p.Name)
+	if err != nil {
+		return err
+	}
+	left, resumed, err := readProgress(filepath.Join(workDir, progressFile), built.Number)
+	if err != nil {
+		return err
+	}
+	if left.Issue != built.Number {
+		return fmt.Errorf("%w: run issue %s again first", ErrUnfinished, left.Issue)
+	}
 	log, err := f.openLog(p.Name, built.Number+"-run")
 	if err != nil {
 		return err
@@ -87,6 +108,11 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, p.Stack, log.Name()); err != nil {
 		return err
+	}
+	if resumed {
+		if err := f.note("Going on where the last run of this issue stopped."); err != nil {
+			return err
+		}
 	}
 	if err := f.settle(p.Name); err != nil {
 		return err
@@ -103,18 +129,19 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	defer func() { err = errors.Join(err, f.conclude(p.Name, &work, record, err)) }()
 
-	if err := f.walk(ctx, f.ready(opened, &work)...); err != nil {
-		return err
-	}
-	// From here on there is a folder with containers. It is taken away whatever happens, with time of its own
-	// when the work was stopped.
-	err = f.walk(ctx, f.open(opened, &work)...)
-	removal, cancel := context.WithTimeout(context.WithoutCancel(ctx), removalTime)
+	err = f.walk(ctx, &left, f.steps(opened, &work)...)
+	// What comes now gets time of its own, also when the run was stopped.
+	closing, cancel := context.WithTimeout(context.WithoutCancel(ctx), closingTime)
 	defer cancel()
-	if removed := f.walk(removal, step{"Remove the project folder", opened.Remove}); err == nil {
-		err = removed
-	}
 	if err != nil {
+		// A run that fails leaves everything as it is, so that the next run of the issue goes on at the step
+		// that failed. Only the containers are stopped: nothing works on in them unseen.
+		if _, made := os.Stat(opened.Path); made != nil {
+			return err
+		}
+		return errors.Join(err, f.walk(closing, &left, step{name: "Stop the services", do: opened.Stop}))
+	}
+	if err := f.walk(closing, &left, step{name: "Remove the project folder", do: opened.Remove}); err != nil {
 		return err
 	}
 	return f.say("✓ Issue %s of %s is built: %s", built.Number, p.Name, work.issue.PullRequest)
@@ -192,57 +219,54 @@ func span(d time.Duration) string {
 	}
 }
 
-// ready are the steps that make the machine ready for a project folder. They make no folder themselves. What a
-// step finds out for the later ones, it keeps in the job.
-func (f Flow) ready(opened folder.Folder, work *job) []step {
+// steps are the steps of a run, from the question for the account to the pull request. The agent changes the code
+// and commits; every step around it is a fixed command of Mosaic. What a step finds out for the later ones, it
+// keeps in the job.
+func (f Flow) steps(opened folder.Folder, work *job) []step {
+	built := work.issue
+	fetch := "Fetch the commits of the agent"
+	// The issue as the agent reads it: in its task, and in a file of the container.
+	text := built.Text(work.description)
 	return []step{
-		{"Ask the Git host whom the sign-in belongs to", func(ctx context.Context) (err error) {
+		{name: "Ask the Git host whom the sign-in belongs to", do: func(ctx context.Context) (err error) {
 			if work.author, err = opened.Host.Account(ctx, opened.Runner, opened.Project.Repo); err != nil {
 				return err
 			}
 			return f.note("The commits of the run are written for %s.", work.author.Name)
 		}},
-		{"Prepare the image of " + opened.Project.Stack, func(ctx context.Context) error {
+		{name: "Prepare the image of " + opened.Project.Stack, do: func(ctx context.Context) error {
 			built, err := image.Ensure(ctx, opened.Runner, opened.Project.Stack)
 			if err != nil || !built {
 				return err
 			}
 			return f.note("The image was missing and is built now.")
 		}},
-		{"Remove what an earlier attempt left", opened.Remove},
-	}
-}
-
-// open are the steps from the clone of a project to the pull request of one issue. The agent changes the code and
-// commits; every step around it is a fixed command of Mosaic.
-func (f Flow) open(opened folder.Folder, work *job) []step {
-	built := work.issue
-	steps := []step{
-		{"Clone the repo", opened.Clone},
-		{"Take the branch " + built.Branch, func(ctx context.Context) error {
+		once("Clone the repo", opened.Clone),
+		once("Take the branch "+built.Branch, func(ctx context.Context) error {
 			made, err := opened.Switch(ctx, built.Branch)
 			if err != nil || !made {
 				return err
 			}
 			return f.note("The repo has no such branch: it is new.")
+		}),
+		// Starting is taken by every run: containers that were stopped start again, with what they hold.
+		{name: "Start the services", do: func(ctx context.Context) error {
+			return opened.Start(ctx, work.author, f.AgentTime+spare)
 		}},
-		{"Start the services", func(ctx context.Context) error { return opened.Start(ctx, work.author, f.AgentTime+spare) }},
-		{"Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }},
-		{"Check the services", opened.Check},
-	}
-	if len(work.documents) > 0 {
-		steps = append(steps, step{"Hand the documents of the issue to the container", func(ctx context.Context) error {
-			return opened.HandInDocuments(ctx, work.documentsDir, work.documents)
-		}})
-	}
-	return append(steps,
-		step{"Let the agent work", func(ctx context.Context) error {
+		once("Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }),
+		{name: "Check the services", do: opened.Check},
+		// Every run hands the issue in: the container holds it as the store does now.
+		{name: "Hand the issue to the container", do: func(ctx context.Context) error {
+			return opened.HandInIssue(ctx, text, work.documentsDir, work.documents)
+		}},
+		// The agent works again until its commits are fetched: a run that ends without them is not done.
+		{name: "Let the agent work", until: fetch, do: func(ctx context.Context) error {
 			// The agent gets its time and no more. A stop of the run itself stays a stop.
 			timed, cancel := context.WithTimeout(ctx, f.AgentTime)
 			defer cancel()
 			err := opened.Work(timed, folder.Work{
 				Command:       work.agent.Command(),
-				Task:          agent.Task(built.Title, work.description, folder.Documents, work.documents),
+				Task:          agent.Task(text, folder.IssueFile, folder.Documents, work.documents),
 				Trust:         f.Getenv(cageTrust),
 				TrustVariable: work.agent.Trust(),
 			})
@@ -251,9 +275,9 @@ func (f Flow) open(opened folder.Folder, work *job) []step {
 			}
 			return err
 		}},
-		step{"Fetch the commits of the agent", func(ctx context.Context) error { return opened.FetchCommits(ctx, built.Branch) }},
-		step{"Push the branch " + built.Branch, func(ctx context.Context) error { return opened.Push(ctx, built.Branch) }},
-		step{"Open the pull request", func(ctx context.Context) (err error) {
+		once(fetch, func(ctx context.Context) error { return opened.FetchCommits(ctx, built.Branch) }),
+		once("Push the branch "+built.Branch, func(ctx context.Context) error { return opened.Push(ctx, built.Branch) }),
+		once("Open the pull request", func(ctx context.Context) (err error) {
 			// An issue that was built before has its pull request: the push added the new commits to it.
 			if work.issue.PullRequest != "" {
 				return f.note("It is open already: %s", work.issue.PullRequest)
@@ -262,6 +286,6 @@ func (f Flow) open(opened folder.Folder, work *job) []step {
 				return err
 			}
 			return f.note("%s", work.issue.PullRequest)
-		}},
-	)
+		}),
+	}
 }

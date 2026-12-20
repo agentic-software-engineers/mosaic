@@ -10,6 +10,6 @@ import (
 // New is the command group mosaic issue.
 func New(app *cli.App) *cobra.Command {
 	group := cli.Group("issue", "Manage the issues of a project")
-	group.AddCommand(newAdd(app), newList(app), newShow(app))
+	group.AddCommand(newAdd(app), newList(app), newRemove(app), newShow(app))
 	return group
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -190,6 +191,48 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 	}
 }
 
+func TestAddLeavesANumberThatAnotherCallHasTaken(t *testing.T) {
+	s := storetest.WithShop(t)
+	// Another call has made the folder of 001 and not written its issue yet.
+	taken := filepath.Join(s.Path(), "projects", "shop", "issues", "001")
+	if err := os.MkdirAll(taken, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
+
+	left, _ := os.ReadDir(taken)
+	if err != nil || entry.Number != "002" || len(left) != 0 {
+		t.Errorf("Add = %+v, %v, the folder of 001 holds %d files, want the issue 002 and nothing written into 001", entry, err, len(left))
+	}
+}
+
+func TestAddGivesEveryCallAtTheSameTimeAnIssueOfItsOwn(t *testing.T) {
+	s := storetest.WithShop(t)
+	const calls = 20
+	var all sync.WaitGroup
+	for call := range calls {
+		all.Go(func() {
+			title := fmt.Sprintf("Notes %d", call)
+			if _, err := issue.Add(s, "shop", title, "The description of "+title, "feat/notes"); err != nil {
+				t.Errorf("Add of %q = %v", title, err)
+			}
+		})
+	}
+	all.Wait()
+
+	issues, err := issue.List(s, "shop")
+	if err != nil || len(issues) != calls {
+		t.Fatalf("List = %d issues, %v, want %d: one for every call", len(issues), err, calls)
+	}
+	for _, entry := range issues {
+		// Title and description of one issue come from one call.
+		if description, err := issue.Description(s, "shop", entry.Number); err != nil || description != "The description of "+entry.Title {
+			t.Errorf("the issue %s is %q with the description %q, %v, want both of one call", entry.Number, entry.Title, description, err)
+		}
+	}
+}
+
 func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 	s := storetest.WithShop(t)
 	root := s.Path()
@@ -200,6 +243,36 @@ func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 	got, readErr := os.ReadFile(filepath.Join(root, "projects", "shop", "issues", entry.Number, "issue.md"))
 	if err != nil || readErr != nil || string(got) != description {
 		t.Errorf("Add = %v, issue.md reads %q, %v, want %q", err, got, readErr, description)
+	}
+}
+
+func TestRemoveDeletesAnIssueWithEverythingThatBelongsToIt(t *testing.T) {
+	s := storetest.WithShop(t)
+	first, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
+	second, _ := issue.Add(s, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes")
+	if err := issue.AddInput(s, "shop", first.Number, sketch(t, "sketch.txt")); err != nil {
+		t.Fatalf("AddInput = %v", err)
+	}
+
+	err := issue.Remove(s, "shop", first.Number)
+
+	folder, _ := issue.Dir(s, "shop", first.Number)
+	_, gone := os.Stat(folder)
+	left, list := issue.List(s, "shop")
+	if err != nil || !os.IsNotExist(gone) || list != nil || len(left) != 1 || left[0].Number != second.Number {
+		t.Errorf("Remove = %v, the folder gives %v and the issues are %+v, %v, want the folder gone and only the second issue left", err, gone, left, list)
+	}
+}
+
+func TestRemoveNeedsAnIssueTheProjectHolds(t *testing.T) {
+	s := storetest.WithShop(t)
+
+	missing := issue.Remove(s, "shop", "007")
+	number := issue.Remove(s, "shop", "../001")
+	name := issue.Remove(s, "../shop", "001")
+
+	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(number, issue.ErrNumber) || !errors.Is(name, project.ErrName) {
+		t.Errorf("Remove = %v, %v and %v, want %v, %v and %v", missing, number, name, issue.ErrNoIssue, issue.ErrNumber, project.ErrName)
 	}
 }
 
@@ -243,6 +316,16 @@ func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
 
 	if !errors.Is(missing, project.ErrNoProject) || !errors.Is(name, project.ErrName) {
 		t.Errorf("Add = %v and %v, want %v and %v", missing, name, project.ErrNoProject, project.ErrName)
+	}
+}
+
+func TestTextIsTheTitleAsTheHeadingAndTheDescriptionBelowIt(t *testing.T) {
+	entry := issue.Issue{Title: "Notes"}
+
+	got := entry.Text("\nA page for notes.\n\n- with a title\n\n")
+
+	if want := "# Notes\n\nA page for notes.\n\n- with a title\n"; got != want {
+		t.Errorf("Text = %q, want %q", got, want)
 	}
 }
 

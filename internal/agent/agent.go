@@ -87,13 +87,13 @@ func (a Agent) CheckSignIn(getenv func(string) string) error {
 	return fmt.Errorf("%w: set %s", ErrSignIn, strings.Join(a.signIn, " or "))
 }
 
-// Task is what the agent is told to do for one issue: the title and the description of the issue, the documents
-// that were handed in with it, and the rules of a run.
-func Task(title, description, documentsDir string, documents []string) string {
+// Task is what the agent is told to do for one issue: the text of the issue, the file that holds this text, the
+// documents that were handed in with it, and the rules of a run.
+func Task(issue, issueFile, documentsDir string, documents []string) string {
 	var task strings.Builder
 	task.WriteString("You build one issue of a software project. The code of the project lies in the current folder, ")
 	task.WriteString("on the branch of the issue.\n\n")
-	fmt.Fprintf(&task, "# %s\n\n%s\n\n", title, strings.TrimSpace(description))
+	fmt.Fprintf(&task, "%s\n\nThe issue lies in %s as well.\n\n", strings.TrimSpace(issue), issueFile)
 	if len(documents) > 0 {
 		fmt.Fprintf(&task, "Documents of this issue lie in %s:\n\n", documentsDir)
 		for _, document := range documents {
@@ -102,8 +102,7 @@ func Task(title, description, documentsDir string, documents []string) string {
 		task.WriteString("\n")
 	}
 	task.WriteString("The rules of this run:\n\n")
-	task.WriteString("- Commit all your work on the current branch. What is not committed when you end is lost.\n")
-	task.WriteString("- Stay on the current branch and do not push: the program that started you hands your commits in.\n")
-	task.WriteString("- Only a few addresses of the network are open to you. Work with the code and the documents.\n")
+	task.WriteString("- Commit all your work on the current branch.\n")
+	task.WriteString("- Stay on the current branch and do not push.\n")
 	return task.String()
 }

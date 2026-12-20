@@ -29,12 +29,20 @@ func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 	// A signal to stop ends the command in progress.
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	app := &cli.App{Out: out, Runner: runner, Getenv: os.Getenv}
+	// Before anything else: Mosaic works in a cage of o3s and nowhere else. Outside of one every call ends
+	// here, the help and the version too.
+	if err := app.CheckCage(); err != nil {
+		report(errOut, err)
+		return cli.ExitCode(err)
+	}
 	home, err := cli.Home()
 	if err != nil {
 		report(errOut, err)
 		return cli.ExitCode(err)
 	}
-	root := newRoot(&cli.App{Out: out, Store: store.Open(home), Runner: runner, Getenv: os.Getenv})
+	app.Store = store.Open(home)
+	root := newRoot(app)
 	root.SetArgs(args)
 	err = root.ExecuteContext(ctx)
 	if err != nil {
