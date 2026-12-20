@@ -271,9 +271,10 @@ func (f Folder) stackFile(name string) string {
 }
 
 // FetchCommits brings the commits of the agent out of the app container and onto the branch in the repo. Git in
-// the container packs what the branch gained since the code was handed in, the bundle comes out as one file, and
-// Git in the repo takes the commits from it. A bundle holds commits only: no setting and no hook of the container
-// reaches the repo. A branch the agent rewrote instead of adding to is refused.
+// the container packs what the branch gained since the code was handed in and prints the bundle, which is written
+// to a file beside the repo, and Git in the repo takes the commits from it. A bundle holds commits only: no
+// setting and no hook of the container reaches the repo. A branch the agent rewrote instead of adding to is
+// refused.
 func (f Folder) FetchCommits(ctx context.Context, branch string) (err error) {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
@@ -286,18 +287,16 @@ func (f Folder) FetchCommits(ctx context.Context, branch string) (err error) {
 	if !commit.MatchString(start) {
 		return ErrCommit
 	}
-	inside := handed + "/" + outBundle
-	if err := f.Runner.Run(ctx, f.exec(nil, "git", "bundle", "create", "--quiet", inside, start+".."+branch)); err != nil {
-		return err
-	}
 	bundle := f.stackFile(outBundle)
 	file, err := os.OpenFile(bundle, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	read := f.exec(nil, "cat", inside)
-	read.Out = file
-	if err := errors.Join(f.Runner.Run(ctx, read), file.Close()); err != nil {
+	// A hyphen in place of a file lets Git print the bundle. Git refuses to pack a bundle without a commit: an
+	// agent that committed nothing ends the run here.
+	pack := f.exec(nil, "git", "bundle", "create", "--quiet", "-", start+".."+branch)
+	pack.Out = file
+	if err := errors.Join(f.Runner.Run(ctx, pack), file.Close()); err != nil {
 		return err
 	}
 	// Only forward: the commits of the agent follow the commit the repo stands at.

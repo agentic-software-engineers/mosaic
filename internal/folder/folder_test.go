@@ -479,25 +479,24 @@ func standing(t *testing.T, f folder.Folder, machine *commandtest.Fake) {
 func TestFetchCommitsBringsWhatTheBranchGainedOutAsABundle(t *testing.T) {
 	f, machine, _ := open(t)
 	standing(t, f, machine)
-	machine.On(compose(f)+" exec --no-TTY app cat", commandtest.Print("the commits of the agent"))
+	machine.On(compose(f)+" exec --no-TTY app git bundle create", commandtest.Print("the commits of the agent"))
 
 	err := f.FetchCommits(t.Context(), "feat/notes")
 
 	bundle := filepath.Join(f.Path, "stack", "out.bundle")
 	want := []string{
 		"git rev-parse --verify HEAD",
-		compose(f) + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + commandtest.Commit + "..feat/notes",
-		compose(f) + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		compose(f) + " exec --no-TTY app git bundle create --quiet - " + commandtest.Commit + "..feat/notes",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + bundle + " feat/notes",
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
 		t.Fatalf("FetchCommits = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))
 	}
 	if got, read := os.ReadFile(bundle); read != nil || string(got) != "the commits of the agent" {
-		t.Errorf("the bundle on the machine reads %q, %v, want what the container printed", got, read)
+		t.Errorf("the bundle on the machine reads %q, %v, want what Git in the container printed", got, read)
 	}
 	// Git asks and takes in the repo.
-	if asked, taken := machine.Commands[0], machine.Commands[3]; asked.Dir != f.Repo() || taken.Dir != f.Repo() {
+	if asked, taken := machine.Commands[0], machine.Commands[2]; asked.Dir != f.Repo() || taken.Dir != f.Repo() {
 		t.Errorf("git ran in %q and %q, want the repo %q twice", asked.Dir, taken.Dir, f.Repo())
 	}
 }
@@ -510,7 +509,7 @@ func TestFetchCommitsEndsAtTheCommandThatFails(t *testing.T) {
 		{"the question for the commit", "git rev-parse", 1},
 		// Git refuses to pack a bundle without a commit: an agent that committed nothing ends the run here.
 		{"the packing in the container", "docker compose", 2},
-		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", 4},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", 3},
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)

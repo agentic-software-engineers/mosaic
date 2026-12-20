@@ -106,8 +106,7 @@ func (b *bench) commands() []string {
 		compose + " exec --no-TTY app mosaic check",
 		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 		"git rev-parse --verify HEAD",
-		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + commandtest.Commit + "..feat/notes",
-		compose + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		compose + " exec --no-TTY app git bundle create --quiet - " + commandtest.Commit + "..feat/notes",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
 		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
 		"gh pr create --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
@@ -251,10 +250,9 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
 		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 14},
 		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 15},
-		{"the reading of the bundle", "COMPOSE exec --no-TTY app cat", "Fetch the commits of the agent", 16},
-		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 17},
-		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 18},
-		{"the pull request", "gh pr create", "Open the pull request", 19},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 16},
+		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 17},
+		{"the pull request", "gh pr create", "Open the pull request", 18},
 	}
 	for _, c := range cases {
 		b := newBench(t)
