@@ -2,7 +2,6 @@
 package stack
 
 import (
-	"fmt"
 	"io/fs"
 	"slices"
 	"strings"
@@ -13,7 +12,7 @@ import (
 )
 
 // ErrNoStack is the error for a stack Mosaic does not bring along.
-var ErrNoStack = fault.NotExist("no such stack")
+var ErrNoStack = fault.Invalid("the stack of a project is one of: " + strings.Join(Names(), ", "))
 
 // ErrName is the error for a stack name that cannot name a folder.
 var ErrName = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
@@ -24,7 +23,7 @@ func Check(name string) error {
 		return ErrName
 	}
 	if !slices.Contains(Names(), name) {
-		return fmt.Errorf("%w: %s (the stacks are %s)", ErrNoStack, name, strings.Join(Names(), ", "))
+		return ErrNoStack
 	}
 	return nil
 }
