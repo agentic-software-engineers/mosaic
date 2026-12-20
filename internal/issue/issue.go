@@ -179,21 +179,44 @@ func Add(s *store.Store, projectName, title, description, branch string) (Issue,
 		}
 		next = last + 1
 	}
+	number, folder, err := claim(s, projectName, next)
+	if err != nil {
+		return Issue{}, err
+	}
 	issue := Issue{
-		Number:  fmt.Sprintf("%03d", next),
+		Number:  number,
 		Title:   title,
 		State:   StateEntered,
 		Branch:  branch,
 		Entered: time.Now().UTC().Truncate(time.Second),
 	}
-	folder, err := Dir(s, projectName, issue.Number)
-	if err != nil {
-		return Issue{}, err
-	}
+	// An issue that cannot be written gives its number back.
 	if err := store.Write(filepath.Join(folder, "issue.md"), []byte(description)); err != nil {
-		return Issue{}, err
+		return Issue{}, errors.Join(err, os.RemoveAll(folder))
 	}
-	return issue, Save(s, projectName, issue)
+	if err := Save(s, projectName, issue); err != nil {
+		return Issue{}, errors.Join(err, os.RemoveAll(folder))
+	}
+	return issue, nil
+}
+
+// claim makes the folder of a new issue and hands back its number: the first number from the given one on that
+// has no folder. Making the folder is what takes the number: of two calls at the same time only one makes it, and
+// the other goes on to the next number.
+func claim(s *store.Store, projectName string, from int) (number, folder string, err error) {
+	for next := from; ; next++ {
+		number = fmt.Sprintf("%03d", next)
+		// A number that has grown too long ends the search.
+		if folder, err = Dir(s, projectName, number); err != nil {
+			return "", "", err
+		}
+		if err = os.MkdirAll(filepath.Dir(folder), 0o750); err != nil {
+			return "", "", err
+		}
+		if err = os.Mkdir(folder, 0o750); !errors.Is(err, fs.ErrExist) {
+			return number, folder, err
+		}
+	}
 }
 
 // Save writes an issue of a project, new or changed.

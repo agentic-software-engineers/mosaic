@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -187,6 +188,48 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 
 	if err != nil || entry.Number != "042" {
 		t.Errorf("Add = number %q, %v, want 042", entry.Number, err)
+	}
+}
+
+func TestAddLeavesANumberThatAnotherCallHasTaken(t *testing.T) {
+	s := storetest.WithShop(t)
+	// Another call has made the folder of 001 and not written its issue yet.
+	taken := filepath.Join(s.Path(), "projects", "shop", "issues", "001")
+	if err := os.MkdirAll(taken, 0o750); err != nil {
+		t.Fatal(err)
+	}
+
+	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
+
+	left, _ := os.ReadDir(taken)
+	if err != nil || entry.Number != "002" || len(left) != 0 {
+		t.Errorf("Add = %+v, %v, the folder of 001 holds %d files, want the issue 002 and nothing written into 001", entry, err, len(left))
+	}
+}
+
+func TestAddGivesEveryCallAtTheSameTimeAnIssueOfItsOwn(t *testing.T) {
+	s := storetest.WithShop(t)
+	const calls = 20
+	var all sync.WaitGroup
+	for call := range calls {
+		all.Go(func() {
+			title := fmt.Sprintf("Notes %d", call)
+			if _, err := issue.Add(s, "shop", title, "The description of "+title, "feat/notes"); err != nil {
+				t.Errorf("Add of %q = %v", title, err)
+			}
+		})
+	}
+	all.Wait()
+
+	issues, err := issue.List(s, "shop")
+	if err != nil || len(issues) != calls {
+		t.Fatalf("List = %d issues, %v, want %d: one for every call", len(issues), err, calls)
+	}
+	for _, entry := range issues {
+		// Title and description of one issue come from one call.
+		if description, err := issue.Description(s, "shop", entry.Number); err != nil || description != "The description of "+entry.Title {
+			t.Errorf("the issue %s is %q with the description %q, %v, want both of one call", entry.Number, entry.Title, description, err)
+		}
 	}
 }
 
