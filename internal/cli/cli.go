@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -64,14 +65,27 @@ func Home() (string, error) {
 }
 
 // Group is a command that only holds other commands, such as mosaic project. Called alone it shows them, and a
-// command it does not hold is an error.
+// command it does not hold is a wrong use.
 func Group(use, short string) *cobra.Command {
-	return &cobra.Command{
+	group := &cobra.Command{
 		Use:   use,
 		Short: short,
-		Args:  cobra.NoArgs,
+		Args: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 0 {
+				return nil
+			}
+			var held []string
+			for _, sub := range cmd.Commands() {
+				if sub.IsAvailableCommand() {
+					held = append(held, sub.Name())
+				}
+			}
+			return fmt.Errorf("%w: %s has no command %q (its commands: %s)", ErrUsage, cmd.CommandPath(), args[0], strings.Join(held, ", "))
+		},
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			return cmd.Help()
 		},
 	}
+	group.SetFlagErrorFunc(FlagError)
+	return group
 }

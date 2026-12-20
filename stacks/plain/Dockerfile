@@ -3,11 +3,6 @@
 # It holds Mosaic's own script and the coding agent. A project of this stack brings no tools of a program along.
 FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 
-COPY --chmod=755 mosaic /usr/local/bin/mosaic
-# The settings Claude Code works with in a run: its model, no line about itself in a commit, and no service of
-# the account.
-COPY claude /etc/mosaic/claude
-
 # bash, git, libgcc, libstdc++ and ripgrep are what Claude Code needs on Alpine, and curl loads its installer.
 RUN apk add --no-cache bash curl git libgcc libstdc++ ripgrep
 
@@ -21,5 +16,12 @@ ENV PATH=/home/agent/.local/bin:$PATH
 
 # Claude Code, where its installer puts it.
 RUN curl -fsSL https://claude.ai/install.sh | bash
+
+# Mosaic's own files come last: a change of them builds only these two layers anew, not the downloads above. They
+# belong to root, whoever the user of the image is.
+COPY --chmod=755 mosaic /usr/local/bin/mosaic
+# The settings Claude Code works with in a run: its model, no line about itself in a commit, and no service of
+# the account.
+COPY claude /etc/mosaic/claude
 
 WORKDIR /workspace

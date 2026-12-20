@@ -27,7 +27,7 @@ var ErrNumber = fault.Invalid("a run number is 1 to 999")
 var ErrTime = fault.Invalid("a run has a start, and its end is not before the start")
 
 // ErrResult is the error for a result that does not fit: unknown, missing at the end or set before it.
-var ErrResult = fault.Invalid("a run that ended is done, stuck or broken, and a run that is going has no result")
+var ErrResult = fault.Invalid("a run that ended is done or broken, and a run that is going has no result")
 
 // ErrReason is the error for a reason that is too long or has more than one line.
 var ErrReason = fault.Invalid("the reason of a run is one line of at most 500 characters")
@@ -45,25 +45,22 @@ type Result string
 const (
 	// ResultDone built the issue and opened its pull request.
 	ResultDone Result = "done"
-	// ResultStuck could not go on and left a report.
-	ResultStuck Result = "stuck"
-	// ResultBroken broke off.
+	// ResultBroken broke off, for the reason the run holds.
 	ResultBroken Result = "broken"
 )
 
 // results lists every way a run can end.
-var results = []Result{ResultDone, ResultStuck, ResultBroken}
+var results = []Result{ResultDone, ResultBroken}
 
-// Run is one attempt to build an issue.
+// Run is one attempt to build an issue. The branch and the pull request are those of its issue.
 type Run struct {
 	Number  int       `json:"number"`
 	Started time.Time `json:"started"`
 	// Ended and Result are empty while the run is going.
-	Ended       time.Time `json:"ended,omitzero"`
-	Result      Result    `json:"result,omitempty"`
-	Reason      string    `json:"reason,omitempty"`
-	Branch      string    `json:"branch,omitempty"`
-	PullRequest string    `json:"pull_request,omitempty"`
+	Ended  time.Time `json:"ended,omitzero"`
+	Result Result    `json:"result,omitempty"`
+	// Reason says in one line why a run broke off.
+	Reason string `json:"reason,omitempty"`
 }
 
 // Check checks every value of a run.
@@ -84,17 +81,16 @@ func (r Run) Check() error {
 	if strings.ContainsAny(r.Reason, "\r\n") || utf8.RuneCountInString(r.Reason) > maxReason {
 		return ErrReason
 	}
-	if r.Branch != "" {
-		if err := issue.CheckBranch(r.Branch); err != nil {
-			return err
-		}
-	}
-	if r.PullRequest != "" {
-		if err := issue.CheckPullRequest(r.PullRequest); err != nil {
-			return err
-		}
-	}
 	return nil
+}
+
+// Reason is a text as the reason of a run takes it: its first line, cut to the highest count of characters.
+func Reason(text string) string {
+	line, _, _ := strings.Cut(strings.ReplaceAll(text, "\r", ""), "\n")
+	if characters := []rune(line); len(characters) > maxReason {
+		line = string(characters[:maxReason])
+	}
+	return line
 }
 
 // Add starts a new run of an issue under the next number.

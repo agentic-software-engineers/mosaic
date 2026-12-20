@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	entered, err := issue.Add(s, "shop", "Notes", "A page for notes.\n\n- with a title\n", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
@@ -27,7 +28,7 @@ func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
 }
 
 func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	built, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
@@ -59,7 +60,7 @@ func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
 }
 
 func TestShowNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 
 	_, missing := call(s, "show", "shop", "007")
 	_, wrong := call(s, "show", "shop", "../001")
@@ -68,7 +69,7 @@ func TestShowNeedsAnIssueTheProjectHolds(t *testing.T) {
 	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(wrong, issue.ErrNumber) {
 		t.Errorf("issue show = %v for 007 and %v for ../001, want %v and %v", missing, wrong, issue.ErrNoIssue, issue.ErrNumber)
 	}
-	if want := "accepts 2 arg(s), received 1"; unnamed == nil || unnamed.Error() != want {
+	if want := "wrong use of the command: it takes 2 values and got 1 (usage: issue show <project> <number>)"; unnamed == nil || unnamed.Error() != want {
 		t.Errorf("issue show shop = %v, want %q", unnamed, want)
 	}
 }

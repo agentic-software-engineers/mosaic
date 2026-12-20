@@ -6,10 +6,11 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestListWritesTheIssuesByNumberInColumns(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	first, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
@@ -32,7 +33,7 @@ func TestListWritesTheIssuesByNumberInColumns(t *testing.T) {
 }
 
 func TestListOfAProjectWithoutIssuesSaysSo(t *testing.T) {
-	out, err := call(shop(t), "list", "shop")
+	out, err := call(storetest.WithShop(t), "list", "shop")
 
 	if want := "No issues.\n"; err != nil || out != want {
 		t.Errorf("issue list = %q, %v, want %q and no error", out, err, want)
@@ -40,13 +41,13 @@ func TestListOfAProjectWithoutIssuesSaysSo(t *testing.T) {
 }
 
 func TestListNeedsAProjectMosaicHolds(t *testing.T) {
-	_, missing := call(shop(t), "list", "blog")
-	_, unnamed := call(shop(t), "list")
+	_, missing := call(storetest.WithShop(t), "list", "blog")
+	_, unnamed := call(storetest.WithShop(t), "list")
 
 	if !errors.Is(missing, project.ErrNoProject) {
 		t.Errorf("issue list blog = %v, want %v", missing, project.ErrNoProject)
 	}
-	if want := "accepts 1 arg(s), received 0"; unnamed == nil || unnamed.Error() != want {
+	if want := "wrong use of the command: it takes 1 value and got 0 (usage: issue list <project>)"; unnamed == nil || unnamed.Error() != want {
 		t.Errorf("issue list = %v, want %q", unnamed, want)
 	}
 }

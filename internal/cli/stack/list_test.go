@@ -30,7 +30,7 @@ func TestListTakesNoFurtherWord(t *testing.T) {
 
 	err := group.Execute()
 
-	if want := `unknown command "plain" for "stack list"`; err == nil || err.Error() != want {
+	if want := "wrong use of the command: it takes no value and got 1 (usage: stack list)"; err == nil || err.Error() != want {
 		t.Errorf("stack list plain = %v, want %q", err, want)
 	}
 }

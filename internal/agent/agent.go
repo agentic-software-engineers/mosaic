@@ -23,6 +23,9 @@ type Agent struct {
 	// signIn names the variables of which one holds the sign-in of the agent. Mosaic knows the names only: the
 	// stack hands the variables on to the container, and no value is ever read.
 	signIn []string
+	// trust names the variable from which the program of the agent reads a file of certificates it is to trust
+	// on top of its own.
+	trust string
 	// command starts the agent in a container, in the folder of the code. The agent reads its task as its input
 	// and may do everything there: the container is what keeps it in.
 	command []string
@@ -33,6 +36,8 @@ var agents = []Agent{
 	{
 		Name:   "claude",
 		signIn: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
+		// Claude Code runs on Node.
+		trust: "NODE_EXTRA_CA_CERTS",
 		// The settings lie in the image of the stack. stream-json prints every step of the agent as a line of its
 		// own, which the log of the run keeps.
 		command: []string{
@@ -64,6 +69,11 @@ func Of(name string) (Agent, error) {
 // Command is the command that starts the agent in a container.
 func (a Agent) Command() []string {
 	return slices.Clone(a.command)
+}
+
+// Trust names the variable from which the program of the agent reads a file of further certificates.
+func (a Agent) Trust() string {
+	return a.trust
 }
 
 // CheckSignIn checks that the machine holds a sign-in of the agent: one of its variables is set. It asks for the

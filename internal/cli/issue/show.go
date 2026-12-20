@@ -16,7 +16,7 @@ func newShow(app *cli.App) *cobra.Command {
 		Use:     "show <project> <number>",
 		Short:   "Show an issue with its state, its documents and its description",
 		Example: "  mosaic issue show shop 001",
-		Args:    cobra.ExactArgs(2),
+		Args:    cli.Values(2),
 		RunE: func(_ *cobra.Command, args []string) error {
 			return show(app, args[0], args[1])
 		},

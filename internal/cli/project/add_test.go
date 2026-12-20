@@ -10,10 +10,10 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
-	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // call runs mosaic project with the given words over the given store and hands back what it wrote. The programs
@@ -43,15 +43,9 @@ func TestAddTakesAProject(t *testing.T) {
 
 	out, err := call(s, shop()...)
 
-	want := project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
+	want := storetest.Shop()
 	got, read := project.Read(s, "shop")
-	if want := "✓ shop is added\n"; err != nil || out != want {
+	if want := "✓ Project shop is added\n"; err != nil || out != want {
 		t.Errorf("project add = %q, %v, want %q", out, err, want)
 	}
 	if read != nil || !reflect.DeepEqual(got, want) {
@@ -70,9 +64,6 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		{"an agent Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "codex"}, project.ErrAgent},
 		{"an agent as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "the best one"}, project.ErrAgent},
 		{"a host as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "my own server", "--stack", "plain", "--agent", "claude"}, project.ErrHost},
-		{"an option the stack does not have", shop("--option", "kit=react"), stack.ErrOption},
-		{"an option without a value", shop("--option", "kit"), ErrOption},
-		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
 		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrName},
 		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrRepo},
 	}
@@ -93,13 +84,13 @@ func TestAddNeedsItsNameItsRepoItsHostItsStackAndItsAgent(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, "accepts 1 arg(s), received 0"},
-		{"two names", shop("blog"), "accepts 1 arg(s), received 2"},
-		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "plain", "--agent", "claude"}, `required flag(s) "repo" not set`},
-		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "plain", "--agent", "claude"}, `required flag(s) "host" not set`},
-		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain"}, `required flag(s) "agent" not set`},
-		{"nothing but the name", []string{"add", "shop"}, `required flag(s) "agent", "host", "repo", "stack" not set`},
-		{"a switch the command does not have", shop("--kit", "blank"), "unknown flag: --kit"},
+		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it takes 1 value and got 0 (usage: project add <name>)"},
+		{"two names", shop("blog"), "wrong use of the command: it takes 1 value and got 2 (usage: project add <name>)"},
+		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it needs --repo (usage: project add <name>)"},
+		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it needs --host (usage: project add <name>)"},
+		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain"}, "wrong use of the command: it needs --agent (usage: project add <name>)"},
+		{"nothing but the name", []string{"add", "shop"}, "wrong use of the command: it needs --repo, --host, --stack, --agent (usage: project add <name>)"},
+		{"a switch the command does not have", shop("--kit", "blank"), "wrong use of the command: unknown flag: --kit (usage: project add <name>)"},
 	}
 	for _, c := range cases {
 		s := store.Open(t.TempDir())
@@ -140,11 +131,5 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 	got, _ := project.Read(s, "shop")
 	if want := "https://example.com/team/shop.git"; !errors.Is(err, project.ErrExists) || got.Repo != want {
 		t.Errorf("project add = %v with the repo %q, want %v and the repo %q as before", err, got.Repo, project.ErrExists, want)
-	}
-}
-
-func TestAnOptionOfTheWrongFormIsOfTheKindInvalid(t *testing.T) {
-	if !errors.Is(ErrOption, fault.ErrInvalid) {
-		t.Errorf("%q is not of the kind %q", ErrOption, fault.ErrInvalid)
 	}
 }

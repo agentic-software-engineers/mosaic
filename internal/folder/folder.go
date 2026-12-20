@@ -6,7 +6,7 @@
 //
 //	work/<name>/repo/                 the code of the project, as Git cloned it: no container sees it
 //	work/<name>/stack/compose.yaml    the services of the stack
-//	work/<name>/stack/.env            the image they start from and the name for the commits of the agent
+//	work/<name>/stack/.env            the image they start from, the name for the commits and the time they live
 //
 // Every step is one command of git, docker or the program of the Git host, the same a developer would type by
 // hand. A step says whether it succeeded by the exit code of its command, never by what the command printed.
@@ -17,13 +17,12 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
-	"net/url"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
@@ -33,9 +32,6 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
-
-// ErrPath is the error for a data folder Docker cannot be given.
-var ErrPath = fault.Invalid("the folder Mosaic keeps its files in has no colon in its path")
 
 // ErrEmpty is the error for a repo without a commit: it has no state a branch could start from.
 var ErrEmpty = fault.Unavailable("the repo is empty: it needs a first commit before an issue can be built")
@@ -61,18 +57,19 @@ var ErrCommit = fault.Unavailable("Git did not name the commit the repo stands a
 // commit is the name of a commit as Git prints it.
 var commit = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
+// service is the service of a stack in whose container the work is done.
+const service = "app"
+
 // handed is the folder in the app container that takes what the program hands in. It lies in the memory.
 const handed = "/tmp/mosaic"
 
 // Documents is the folder in the app container that takes the documents of an issue.
 const Documents = handed + "/input"
 
-// TrustVariable names the variable that holds a file of certificates a program trusts on top of its own. A cage of
-// o3s sets it: its proxy reads the encrypted connections, and the agent in the container needs the same file to
-// reach its model.
-const TrustVariable = "NODE_EXTRA_CA_CERTS"
+// noHooks keeps Git from running a hook of the repo.
+const noHooks = "core.hooksPath=/dev/null"
 
-// trustFile is the name of that file in the app container.
+// trustFile is the name in the app container of the file of certificates the agent is to trust as well.
 const trustFile = "ca.crt"
 
 // Folder is the project folder of one piece of work.
@@ -84,8 +81,6 @@ type Folder struct {
 	Host host.Host
 	// Image is the image of the project's stack.
 	Image string
-	// Author is whom the commits of the agent are written for: the account of the sign-in at the Git host.
-	Author host.Account
 	// Name names the containers, networks and volumes of the folder, so that they meet no others on the machine.
 	Name   string
 	Runner command.Runner
@@ -101,10 +96,6 @@ func Open(s *store.Store, p project.Project, image string, r command.Runner) (Fo
 	if err != nil {
 		return Folder{}, err
 	}
-	// Docker reads a colon in the path of a folder as the border to the path in the container.
-	if strings.Contains(path, ":") {
-		return Folder{}, fmt.Errorf("%w: %s", ErrPath, path)
-	}
 	// The same project in the same store always gets the same name, so its containers are found again. The path
 	// of the store is part of it: two stores can each hold a project of one name.
 	mark := sha256.Sum256([]byte(s.Path() + "\x00" + p.Name))
@@ -116,7 +107,8 @@ func (f Folder) Repo() string {
 	return filepath.Join(f.Path, repoDir)
 }
 
-// Clone fetches the code of the project into the folder.
+// Clone fetches the code of the project into the folder. A repo without a commit is refused: it has no state a
+// branch could start from.
 func (f Folder) Clone(ctx context.Context) error {
 	clone, err := f.Host.Git(f.Path, "clone", "--quiet").WithValues(f.Project.Repo, f.Repo())
 	if err != nil {
@@ -125,22 +117,18 @@ func (f Folder) Clone(ctx context.Context) error {
 	if err := os.MkdirAll(f.Path, 0o750); err != nil {
 		return err
 	}
-	return f.Runner.Run(ctx, clone)
-}
-
-// HasCommits reports whether the repo in the folder has a commit. A repo without one is empty.
-func (f Folder) HasCommits(ctx context.Context) (bool, error) {
-	head := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "--quiet", "HEAD"}}
-	err := f.Runner.Run(ctx, head)
-	switch command.Code(err) {
-	case 0:
-		return true, nil
-	// Git ends with 1 when the name HEAD stands for no commit.
-	case 1:
-		return false, nil
-	default:
-		return false, err
+	if err := f.Runner.Run(ctx, clone); err != nil {
+		return err
 	}
+	// Git ends with 1 when the name HEAD stands for no commit.
+	has, err := command.Asks(ctx, f.Runner, f.git("rev-parse", "--verify", "--quiet", "HEAD"))
+	if err != nil {
+		return err
+	}
+	if !has {
+		return ErrEmpty
+	}
+	return nil
 }
 
 // Switch puts the code on the branch of an issue: the branch of that name the repo has at its host, else a new
@@ -149,44 +137,31 @@ func (f Folder) Switch(ctx context.Context, branch string) (made bool, err error
 	if err := issue.CheckBranch(branch); err != nil {
 		return false, err
 	}
-	known := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "--quiet", "refs/remotes/origin/" + branch}}
-	args := []string{"switch", "--quiet"}
-	switch err := f.Runner.Run(ctx, known); command.Code(err) {
-	case 0:
 	// Git ends with 1 when the repo has no branch of this name.
-	case 1:
-		made = true
-		args = append(args, "--create")
-	default:
+	known, err := command.Asks(ctx, f.Runner, f.git("rev-parse", "--verify", "--quiet", "refs/remotes/origin/"+branch))
+	if err != nil {
 		return false, err
 	}
-	return made, f.Runner.Run(ctx, command.Command{Dir: f.Repo(), Name: "git", Args: append(args, branch)})
-}
-
-// AskAuthor asks the Git host of the repo whom its sign-in belongs to, and keeps the answer as the author of the
-// commits of the agent. That account pushes the commits later, so author and pusher are always the same.
-func (f *Folder) AskAuthor(ctx context.Context) error {
-	address, err := url.Parse(f.Project.Repo)
-	if err != nil {
-		return err
+	if known {
+		return false, f.Runner.Run(ctx, f.git("switch", "--quiet", branch))
 	}
-	f.Author, err = f.Host.Account(ctx, f.Runner, address.Hostname())
-	return err
+	return true, f.Runner.Run(ctx, f.git("switch", "--quiet", "--create", branch))
 }
 
 // Start writes the files of the stack beside the code, starts the services of the stack and waits until they
-// run. Services the repo brings itself are not among them.
-func (f Folder) Start(ctx context.Context) error {
-	if err := f.writeStack(); err != nil {
+// run. The commits of the agent are written for the given author, and the containers end by themselves after
+// the given time. Services the repo brings itself are not started.
+func (f Folder) Start(ctx context.Context, author host.Account, lifetime time.Duration) error {
+	if err := f.writeStack(author, lifetime); err != nil {
 		return err
 	}
 	return f.Runner.Run(ctx, f.compose("up", "--detach", "--wait", "--wait-timeout", startTimeout))
 }
 
-// writeStack writes the services of the stack and the values they need from Mosaic: the image and the author of
-// the commits. The name stands in single quotes, which keep a space in it; the host block lets no name through
-// that holds a quote.
-func (f Folder) writeStack() error {
+// writeStack writes the services of the stack and the values they need from Mosaic: the image, the author of the
+// commits and the time the containers live, in seconds. The name stands in single quotes, which keep a space in
+// it; the host block lets no name through that holds a quote.
+func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 	files, err := stack.Files(f.Project.Stack)
 	if err != nil {
 		return err
@@ -195,15 +170,12 @@ func (f Folder) writeStack() error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(f.Path, stackDir)
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	if err := store.Write(f.stackFile(composeFile), services); err != nil {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(dir, composeFile), services, 0o600); err != nil {
-		return err
-	}
-	values := fmt.Sprintf("MOSAIC_IMAGE=%s\nMOSAIC_AUTHOR_NAME='%s'\nMOSAIC_AUTHOR_EMAIL=%s\n", f.Image, f.Author.Name, f.Author.Email)
-	return os.WriteFile(filepath.Join(dir, valuesFile), []byte(values), 0o600)
+	values := fmt.Sprintf("MOSAIC_IMAGE=%s\nMOSAIC_AUTHOR_NAME='%s'\nMOSAIC_AUTHOR_EMAIL=%s\nMOSAIC_LIFETIME=%d\n",
+		f.Image, author.Name, author.Email, int(lifetime.Seconds()))
+	return store.Write(f.stackFile(valuesFile), []byte(values))
 }
 
 // HandIn brings the code into the app container, on the branch of the issue. Git packs the branch into a bundle,
@@ -213,24 +185,24 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
 	}
-	bundle := filepath.Join(f.Path, stackDir, inBundle)
-	pack := command.Command{Dir: f.Repo(), Name: "git", Args: []string{"bundle", "create", "--quiet", bundle, branch}}
-	if err := f.Runner.Run(ctx, pack); err != nil {
+	bundle := f.stackFile(inBundle)
+	if err := f.Runner.Run(ctx, f.git("bundle", "create", "--quiet", bundle, branch)); err != nil {
 		return err
 	}
-	if err := f.putFile(ctx, inBundle, bundle); err != nil {
+	inside := handed + "/" + inBundle
+	if err := f.put(ctx, inside, bundle); err != nil {
 		return err
 	}
 	// The bundle is deleted once it is cloned: it lies in the memory of the container.
-	clone := `git clone --quiet --branch "$1" ` + handed + "/" + inBundle + ` /workspace && rm ` + handed + "/" + inBundle
-	return f.Runner.Run(ctx, f.exec("sh", "-c", clone, "sh", branch))
+	clone := `git clone --quiet --branch "$1" ` + inside + ` /workspace && rm ` + inside
+	return f.Runner.Run(ctx, f.exec(nil, "sh", "-c", clone, "sh", branch))
 }
 
 // HandInDocuments brings the documents of an issue into the app container: the files of the given names from the
 // given folder of the machine.
 func (f Folder) HandInDocuments(ctx context.Context, dir string, names []string) error {
 	for _, name := range names {
-		if err := f.putFile(ctx, "input/"+name, filepath.Join(dir, name)); err != nil {
+		if err := f.put(ctx, Documents+"/"+name, filepath.Join(dir, name)); err != nil {
 			return err
 		}
 	}
@@ -245,83 +217,90 @@ type Work struct {
 	Task string
 	// Trust is a file of certificates on the machine that the agent is to trust as well. Empty means none.
 	Trust string
+	// TrustVariable names the variable from which the program of the agent reads that file.
+	TrustVariable string
 }
 
 // Work lets the coding agent work in the app container until it ends. What the agent prints is its report: the
 // exit code alone says whether it ended well.
 func (f Folder) Work(ctx context.Context, w Work) error {
-	args := []string{"exec", "--no-TTY"}
-	if w.Trust != "" {
-		if err := f.putFile(ctx, trustFile, w.Trust); err != nil {
+	var env []string
+	if w.Trust != "" && w.TrustVariable != "" {
+		inside := handed + "/" + trustFile
+		if err := f.put(ctx, inside, w.Trust); err != nil {
 			return err
 		}
-		args = append(args, "--env", TrustVariable+"="+handed+"/"+trustFile)
+		env = []string{w.TrustVariable + "=" + inside}
 	}
-	start := f.compose(append(append(args, "app"), w.Command...)...)
+	start := f.exec(env, w.Command...)
 	start.In = strings.NewReader(w.Task)
 	return f.Runner.Run(ctx, start)
 }
 
-// putFile writes a file of the machine into the app container, under the given name.
-func (f Folder) putFile(ctx context.Context, name, path string) (err error) {
+// put writes a file of the machine into the app container, at the given path there. The path is given to the
+// shell as a value, never as a part of its script.
+func (f Folder) put(ctx context.Context, inside, path string) (err error) {
 	file, err := os.Open(path)
 	if err != nil {
 		return err
 	}
 	defer func() { err = errors.Join(err, file.Close()) }()
-	return f.put(ctx, name, file)
-}
-
-// put writes a file into the app container: what the reader holds, under the given name in the folder for what is
-// handed in. The path is given to the shell as a value, never as a part of its script.
-func (f Folder) put(ctx context.Context, name string, content io.Reader) error {
-	write := f.exec("sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", handed+"/"+name)
-	write.In = content
+	write := f.exec(nil, "sh", "-c", `mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", inside)
+	write.In = file
 	return f.Runner.Run(ctx, write)
 }
 
-// exec is a command that runs in the app container, as the user of the image.
-func (f Folder) exec(args ...string) command.Command {
-	return f.compose(append([]string{"exec", "--no-TTY", "app"}, args...)...)
+// exec is a command that runs in the app container, as the user of the image, with the given variables on top of
+// the ones of the container.
+func (f Folder) exec(env []string, args ...string) command.Command {
+	exec := []string{"exec", "--no-TTY"}
+	for _, variable := range env {
+		exec = append(exec, "--env", variable)
+	}
+	return f.compose(append(append(exec, service), args...)...)
+}
+
+// git is a command of Git in the repo that does not talk to the host.
+func (f Folder) git(args ...string) command.Command {
+	return command.Command{Dir: f.Repo(), Name: "git", Args: args}
+}
+
+// stackFile is the path of a file Mosaic writes for the stack, beside the repo.
+func (f Folder) stackFile(name string) string {
+	return filepath.Join(f.Path, stackDir, name)
 }
 
 // FetchCommits brings the commits of the agent out of the app container and onto the branch in the repo. Git in
-// the container packs what the branch gained since the code was handed in, the bundle comes out as one file, and
-// Git in the repo takes the commits from it. A bundle holds commits only: no setting and no hook of the container
-// reaches the repo. A branch the agent rewrote instead of adding to is refused.
+// the container packs what the branch gained since the code was handed in and prints the bundle, which is written
+// to a file beside the repo, and Git in the repo takes the commits from it. A bundle holds commits only: no
+// setting and no hook of the container reaches the repo. A branch the agent rewrote instead of adding to is
+// refused.
 func (f Folder) FetchCommits(ctx context.Context, branch string) (err error) {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
 	}
 	// The repo was not touched since the code was handed in: it stands where the agent started.
-	start, err := command.Output(ctx, f.Runner, command.Command{Dir: f.Repo(), Name: "git", Args: []string{"rev-parse", "--verify", "HEAD"}})
+	start, err := command.Output(ctx, f.Runner, f.git("rev-parse", "--verify", "HEAD"))
 	if err != nil {
 		return err
 	}
 	if !commit.MatchString(start) {
 		return ErrCommit
 	}
-	inside := handed + "/" + outBundle
-	if err := f.Runner.Run(ctx, f.exec("git", "bundle", "create", "--quiet", inside, start+".."+branch)); err != nil {
-		return err
-	}
-	bundle := filepath.Join(f.Path, stackDir, outBundle)
+	bundle := f.stackFile(outBundle)
 	file, err := os.OpenFile(bundle, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 	if err != nil {
 		return err
 	}
-	read := f.exec("cat", inside)
-	read.Out = file
-	if err := errors.Join(f.Runner.Run(ctx, read), file.Close()); err != nil {
+	// A hyphen in place of a file lets Git print the bundle. Git refuses to pack a bundle without a commit: an
+	// agent that committed nothing ends the run here.
+	pack := f.exec(nil, "git", "bundle", "create", "--quiet", "-", start+".."+branch)
+	pack.Out = file
+	if err := errors.Join(f.Runner.Run(ctx, pack), file.Close()); err != nil {
 		return err
 	}
 	// Only forward: the commits of the agent follow the commit the repo stands at.
-	take := command.Command{
-		Dir:  f.Repo(),
-		Name: "git",
-		Args: []string{"-c", "core.hooksPath=/dev/null", "pull", "--quiet", "--ff-only", bundle, branch},
-	}
-	return f.Runner.Run(ctx, take)
+	return f.Runner.Run(ctx, f.git("-c", noHooks, "pull", "--quiet", "--ff-only", bundle, branch))
 }
 
 // Push hands the branch to the Git host of the repo. No hook of the repo runs, and the branch is named in full on
@@ -331,7 +310,7 @@ func (f Folder) Push(ctx context.Context, branch string) error {
 		return err
 	}
 	ref := "refs/heads/" + branch
-	return f.Runner.Run(ctx, f.Host.Git(f.Repo(), "-c", "core.hooksPath=/dev/null", "push", "--quiet", "origin", ref+":"+ref))
+	return f.Runner.Run(ctx, f.Host.Git(f.Repo(), "-c", noHooks, "push", "--quiet", "origin", ref+":"+ref))
 }
 
 // OpenPullRequest opens a pull request for the branch at the Git host, with the given title and the text of the
@@ -353,7 +332,7 @@ func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionF
 
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
 func (f Folder) Check(ctx context.Context) error {
-	return f.Runner.Run(ctx, f.exec("mosaic", "check"))
+	return f.Runner.Run(ctx, f.exec(nil, "mosaic", "check"))
 }
 
 // Remove stops the containers of the folder, drops their data and deletes the folder. It finds the containers by
@@ -376,12 +355,11 @@ func (f Folder) Remove(ctx context.Context) error {
 	return os.RemoveAll(f.Path)
 }
 
-// compose is a command of Docker Compose for the folder: under the folder's own name, with the repo as the folder
-// of the project, with the image Mosaic wrote down, and with the services of the stack only. The image comes from
-// a file of its own, so that Docker Compose does not read a .env of the repo.
+// compose is a command of Docker Compose for the folder: under the folder's own name, with the values Mosaic
+// wrote down, and with the services of the stack only. Nothing of the repo takes part in it.
 func (f Folder) compose(args ...string) command.Command {
 	base := []string{
-		"compose", "--project-name", f.Name, "--project-directory", repoDir,
+		"compose", "--project-name", f.Name,
 		"--env-file", stackDir + "/" + valuesFile, "--file", stackDir + "/" + composeFile,
 	}
 	return command.Command{Dir: f.Path, Name: "docker", Args: append(base, args...)}

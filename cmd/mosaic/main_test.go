@@ -45,11 +45,51 @@ func TestRunShowsTheVersion(t *testing.T) {
 	}
 }
 
-func TestRunPrintsAnErrorOnceAndEndsWithOne(t *testing.T) {
+func TestRunPrintsAnErrorOnceAndEndsWithTheCodeOfItsKind(t *testing.T) {
 	out, errOut, code := call(t, "stack", "lsit")
 
-	if want := "✗ unknown command \"lsit\" for \"mosaic stack\"\n"; out != "" || errOut != want || code != 1 {
-		t.Errorf("mosaic stack lsit = %q, the error %q and the code %d, want nothing, %q and 1", out, errOut, code, want)
+	want := "✗ wrong use of the command: mosaic stack has no command \"lsit\" (its commands: list)\n"
+	if out != "" || errOut != want || code != 2 {
+		t.Errorf("mosaic stack lsit = %q, the error %q and the code %d, want nothing, %q and 2", out, errOut, code, want)
+	}
+}
+
+func TestRunEndsWithOneCodeForEveryKindOfError(t *testing.T) {
+	t.Setenv("MOSAIC_HOME", t.TempDir())
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
+	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "")
+	t.Setenv("ANTHROPIC_API_KEY", "")
+	shop := []string{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}
+	steps := []struct {
+		name string
+		args []string
+		want int
+	}{
+		{"a command that does its work", shop, 0},
+		{"a value that breaks a rule", []string{"issue", "add", "shop", "--title", "Notes", "--description", "x", "--branch", "main"}, 2},
+		{"a command called another way than it is used", []string{"issue", "list"}, 2},
+		{"a project Mosaic does not hold", []string{"issue", "list", "blog"}, 3},
+		{"a project that is there already", shop, 4},
+		{"an issue the project does not hold", []string{"run", "shop", "001"}, 3},
+		{"another command that does its work", []string{"issue", "add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, 0},
+		{"a machine without a sign-in of the agent", []string{"run", "shop", "001"}, 7},
+	}
+	for _, step := range steps {
+		var stdout, stderr bytes.Buffer
+
+		code := run(step.args, &stdout, &stderr, &commandtest.Fake{})
+
+		if code != step.want || (code == 0) != (stderr.Len() == 0) {
+			t.Errorf("%s: mosaic %v = the code %d and the error %q, want the code %d", step.name, step.args, code, stderr.String(), step.want)
+		}
+	}
+}
+
+func TestTheHelpOfTheProgramSaysWhatItsExitCodesStandFor(t *testing.T) {
+	out, _, code := call(t, "--help")
+
+	if code != 0 || !strings.Contains(out, "Exit codes:\n  0  the command did its work\n") || !strings.Contains(out, "\n  7  something Mosaic needs on this machine is not ready\n") {
+		t.Errorf("mosaic --help = %q and the code %d, want the exit codes from 0 to 7 in it", out, code)
 	}
 }
 
@@ -61,7 +101,7 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	t.Setenv("NODE_EXTRA_CA_CERTS", "")
 	var stdout, stderr bytes.Buffer
 	machine := &commandtest.Fake{}
-	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("gh api", commandtest.Print(commandtest.Account))
 	machine.On("git -c credential.helper= -c credential.helper=!gh auth git-credential clone", func(_ context.Context, c command.Command) error {
 		_, _ = c.Err.Write([]byte("remote: Not Found\nfatal: repository \x1b[31mnot found\n"))
 		return command.Exit{Command: c.String(), Code: 128}
@@ -104,8 +144,8 @@ func TestRunRefusesEveryCommandOutsideACageOfO3S(t *testing.T) {
 
 		code := run(args, &stdout, &stderr, machine)
 
-		if stdout.String() != "" || stderr.String() != want || code != 1 || len(machine.Calls) != 0 {
-			t.Errorf("mosaic %v = %q, the error %q and the code %d after the commands %q, want nothing, %q, 1 and no command",
+		if stdout.String() != "" || stderr.String() != want || code != 7 || len(machine.Calls) != 0 {
+			t.Errorf("mosaic %v = %q, the error %q and the code %d after the commands %q, want nothing, %q, 7 and no command",
 				args, stdout.String(), stderr.String(), code, machine.Calls, want)
 		}
 	}
@@ -135,8 +175,8 @@ func TestRunRefusesADataFolderThatIsNoFullPath(t *testing.T) {
 	code := run([]string{"stack", "list"}, &stdout, &stderr, &commandtest.Fake{})
 
 	want := "✗ MOSAIC_HOME is a full path, from the root folder on: \"mosaic\"\n"
-	if stdout.String() != "" || stderr.String() != want || code != 1 {
-		t.Errorf("mosaic = %q, the error %q and the code %d, want nothing, %q and 1", stdout.String(), stderr.String(), code, want)
+	if stdout.String() != "" || stderr.String() != want || code != 2 {
+		t.Errorf("mosaic = %q, the error %q and the code %d, want nothing, %q and 2", stdout.String(), stderr.String(), code, want)
 	}
 }
 
@@ -174,7 +214,7 @@ func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	if want := "001  entered  Evil\\x1b[2Jtitle\n"; listed != 0 || stdout.String() != want {
 		t.Errorf("mosaic issue list = %q and the code %d, want %q and 0", stdout.String(), listed, want)
 	}
-	if missing != 1 || strings.Contains(stderr.String(), "\x1b") {
-		t.Errorf("mosaic issue show = the error %q and the code %d, want an error without an escape character and 1", stderr.String(), missing)
+	if missing != 2 || strings.Contains(stderr.String(), "\x1b") {
+		t.Errorf("mosaic issue show = the error %q and the code %d, want an error without an escape character and 2", stderr.String(), missing)
 	}
 }

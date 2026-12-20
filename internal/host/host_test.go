@@ -68,9 +68,9 @@ func TestGitLetsGitAskTheProgramOfTheHostForTheToken(t *testing.T) {
 
 func TestAccountAsksTheProgramOfTheHostWhomTheSignInBelongsTo(t *testing.T) {
 	machine := &commandtest.Fake{}
-	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("gh api", commandtest.Print(commandtest.Account))
 
-	account, err := github(t).Account(t.Context(), machine, "github.com")
+	account, err := github(t).Account(t.Context(), machine, "https://github.com/team/shop.git")
 
 	want := host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.github.com"}
 	if err != nil || account != want {
@@ -86,7 +86,7 @@ func TestAccountTakesTheNameOfTheAccountWhereTheShownNameIsNotPlain(t *testing.T
 		machine := &commandtest.Fake{}
 		machine.On("gh api", commandtest.Print("12345\nshop-dev\n"+shown+"\n"))
 
-		account, err := github(t).Account(t.Context(), machine, "github.com")
+		account, err := github(t).Account(t.Context(), machine, "https://github.com/team/shop.git")
 
 		if err != nil || account.Name != "shop-dev" {
 			t.Errorf("for the shown name %q: Account = %+v, %v, want the name shop-dev", shown, account, err)
@@ -107,7 +107,7 @@ func TestAccountRefusesAnAnswerThatNamesNoAccount(t *testing.T) {
 		machine := &commandtest.Fake{}
 		machine.On("gh api", commandtest.Print(answer))
 
-		account, err := github(t).Account(t.Context(), machine, "github.com")
+		account, err := github(t).Account(t.Context(), machine, "https://github.com/team/shop.git")
 
 		if !errors.Is(err, host.ErrAccount) || account != (host.Account{}) {
 			t.Errorf("%s: Account = %+v, %v, want %v and no account", name, account, err, host.ErrAccount)
@@ -115,17 +115,21 @@ func TestAccountRefusesAnAnswerThatNamesNoAccount(t *testing.T) {
 	}
 }
 
-func TestAccountRefusesWhatIsNoServerAndHandsBackAFailureOfTheProgram(t *testing.T) {
+func TestAccountRefusesARepoThatNamesNoServerAndHandsBackAFailureOfTheProgram(t *testing.T) {
 	machine := &commandtest.Fake{}
 
-	_, server := github(t).Account(t.Context(), machine, "--paginate")
-	_, kind := host.Host{}.Account(t.Context(), machine, "github.com")
+	for _, repo := range []string{"--paginate", "https://--paginate/team/shop.git", "https://[::1/team/shop.git", ""} {
+		if _, err := github(t).Account(t.Context(), machine, repo); !errors.Is(err, host.ErrAccount) {
+			t.Errorf("for the repo %q: Account = %v, want %v", repo, err, host.ErrAccount)
+		}
+	}
+	_, kind := host.Host{}.Account(t.Context(), machine, "https://github.com/team/shop.git")
 
-	if !errors.Is(server, host.ErrAccount) || !errors.Is(kind, host.ErrNoHost) || len(machine.Calls) != 0 {
-		t.Errorf("Account = %v and %v after the commands %q, want %v, %v and no command", server, kind, machine.Calls, host.ErrAccount, host.ErrNoHost)
+	if !errors.Is(kind, host.ErrNoHost) || len(machine.Calls) != 0 {
+		t.Errorf("Account = %v after the commands %q, want %v and no command", kind, machine.Calls, host.ErrNoHost)
 	}
 	machine.On("gh api", commandtest.Fail(4))
-	if _, err := github(t).Account(t.Context(), machine, "github.com"); command.Code(err) != 4 {
+	if _, err := github(t).Account(t.Context(), machine, "https://github.com/team/shop.git"); command.Code(err) != 4 {
 		t.Errorf("Account = %v, want the exit code 4 of gh", err)
 	}
 }

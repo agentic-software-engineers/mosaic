@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
@@ -20,29 +21,21 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
+
+// author is whom the commits of the tests are written for.
+var author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
 
 // stackImage is the image the folders of the tests run with.
 const stackImage = "mosaic-plain:0123456789ab"
-
-// shop is the project the folders of the tests belong to.
-func shop() project.Project {
-	return project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react", "database": "postgres"},
-	}
-}
 
 // open is the folder of the project shop in a new store, with a stand-in for the programs of the machine.
 func open(t *testing.T) (folder.Folder, *commandtest.Fake, string) {
 	t.Helper()
 	root := t.TempDir()
 	machine := &commandtest.Fake{}
-	f, err := folder.Open(store.Open(root), shop(), stackImage, machine)
+	f, err := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
 	if err != nil {
 		t.Fatalf("Open = %v", err)
 	}
@@ -78,13 +71,13 @@ func TestOpenPutsTheFolderIntoTheStoreAndNamesItsContainers(t *testing.T) {
 
 func TestOpenGivesTheSameNameForTheSameProjectInTheSameStoreOnly(t *testing.T) {
 	root, machine := t.TempDir(), &commandtest.Fake{}
-	blog := shop()
+	blog := storetest.Shop()
 	blog.Name = "blog"
 
-	first, err1 := folder.Open(store.Open(root), shop(), stackImage, machine)
-	again, err2 := folder.Open(store.Open(root), shop(), stackImage, machine)
+	first, err1 := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
+	again, err2 := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
 	other, err3 := folder.Open(store.Open(root), blog, stackImage, machine)
-	elsewhere, err4 := folder.Open(store.Open(t.TempDir()), shop(), stackImage, machine)
+	elsewhere, err4 := folder.Open(store.Open(t.TempDir()), storetest.Shop(), stackImage, machine)
 
 	if err := errors.Join(err1, err2, err3, err4); err != nil {
 		t.Fatalf("Open = %v", err)
@@ -95,17 +88,15 @@ func TestOpenGivesTheSameNameForTheSameProjectInTheSameStoreOnly(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesAProjectAndAStoreItCannotWorkWith(t *testing.T) {
+func TestOpenRefusesAProjectWhoseNameCannotNameAFolder(t *testing.T) {
 	machine := &commandtest.Fake{}
-	unnamed := shop()
+	unnamed := storetest.Shop()
 	unnamed.Name = "../shop"
 
 	_, name := folder.Open(store.Open(t.TempDir()), unnamed, stackImage, machine)
-	// Docker reads a colon in the path of a folder as the border to the path in the container.
-	_, colon := folder.Open(store.Open(filepath.Join(t.TempDir(), "a:b")), shop(), stackImage, machine)
 
-	if !errors.Is(name, project.ErrName) || !errors.Is(colon, folder.ErrPath) {
-		t.Errorf("Open = %v and %v, want %v and %v", name, colon, project.ErrName, folder.ErrPath)
+	if !errors.Is(name, project.ErrName) {
+		t.Errorf("Open = %v, want %v", name, project.ErrName)
 	}
 }
 
@@ -117,8 +108,14 @@ func TestCloneFetchesTheRepoWithTheTokenOfGh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Clone = %v", err)
 	}
-	clone := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential clone --quiet "+
-		"https://example.com/team/shop.git "+f.Repo())
+	want := []string{
+		"git -c credential.helper= -c credential.helper=!gh auth git-credential clone --quiet https://example.com/team/shop.git " + f.Repo(),
+		"git rev-parse --verify --quiet HEAD",
+	}
+	if !reflect.DeepEqual(machine.Calls, want) {
+		t.Fatalf("the commands were %q, want %q", machine.Calls, want)
+	}
+	clone := machine.Commands[0]
 	if want := filepath.Join(root, "work", "shop"); clone.Dir != want {
 		t.Errorf("git ran in %q, want %q", clone.Dir, want)
 	}
@@ -153,29 +150,29 @@ func TestCloneRefusesARepoGitWouldReadAsASwitch(t *testing.T) {
 	}
 }
 
-func TestHasCommitsReadsTheExitCodeOfGit(t *testing.T) {
+func TestCloneRefusesARepoWithoutACommit(t *testing.T) {
 	cases := []struct {
 		name   string
 		answer commandtest.Answer
-		want   bool
-		failed bool
+		want   error
+		code   int
 	}{
-		{"a commit", nil, true, false},
-		{"no commit, the repo is empty", commandtest.Fail(1), false, false},
-		{"no repo in the folder", commandtest.Fail(128), false, true},
-		{"git is not installed", func(context.Context, command.Command) error { return os.ErrNotExist }, false, true},
+		{"a commit", nil, nil, 0},
+		// Git ends with 1 when the name HEAD stands for no commit.
+		{"no commit, the repo is empty", commandtest.Fail(1), folder.ErrEmpty, -1},
+		{"no repo in the folder", commandtest.Fail(128), nil, 128},
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)
 		machine.On("git rev-parse", c.answer)
 
-		got, err := f.HasCommits(t.Context())
+		err := f.Clone(t.Context())
 
-		if got != c.want || (err != nil) != c.failed {
-			t.Errorf("%s: HasCommits = %v, %v, want %v and an error: %v", c.name, got, err, c.want, c.failed)
+		if (c.want != nil && !errors.Is(err, c.want)) || command.Code(err) != c.code {
+			t.Errorf("%s: Clone = %v, want the error %v with the exit code %d", c.name, err, c.want, c.code)
 		}
-		if asked := only(t, machine, "git rev-parse --verify --quiet HEAD"); asked.Dir != f.Repo() {
-			t.Errorf("%s: git ran in %q, want the repo %q", c.name, asked.Dir, f.Repo())
+		if asked := machine.Commands[len(machine.Commands)-1]; asked.String() != "git rev-parse --verify --quiet HEAD" || asked.Dir != f.Repo() {
+			t.Errorf("%s: the last command was %q in %q, want the question for a commit in the repo %q", c.name, asked, asked.Dir, f.Repo())
 		}
 	}
 }
@@ -225,10 +222,10 @@ func TestSwitchRefusesABranchOfAnotherFormAndHandsBackAFailureOfGit(t *testing.T
 	}
 }
 
-// compose is how every command of Docker Compose for a folder starts: its own name for the containers, the repo
-// as the folder of the project, and the values and services Mosaic wrote beside it.
+// compose is how every command of Docker Compose for a folder starts: its own name for the containers, and the
+// values and services Mosaic wrote beside the repo.
 func compose(f folder.Folder) string {
-	return "docker compose --project-name " + f.Name + " --project-directory repo --env-file stack/.env --file stack/compose.yaml"
+	return "docker compose --project-name " + f.Name + " --env-file stack/.env --file stack/compose.yaml"
 }
 
 // written reads a file Mosaic wrote for the stack beside the repo.
@@ -241,36 +238,10 @@ func written(t *testing.T, f folder.Folder, name string) string {
 	return string(data)
 }
 
-func TestAskAuthorKeepsTheAccountOfTheSignInAtTheHostOfTheRepo(t *testing.T) {
-	f, machine, _ := open(t)
-	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
-
-	err := f.AskAuthor(t.Context())
-
-	want := host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
-	if err != nil || f.Author != want {
-		t.Errorf("AskAuthor = %v with the author %+v, want %+v", err, f.Author, want)
-	}
-	// The host is asked at the server the address of the repo names.
-	only(t, machine, "gh api --hostname example.com user --jq .id, .login, (.name // .login)")
-}
-
-func TestAskAuthorHandsBackWhatTheHostDidNotAnswer(t *testing.T) {
-	f, machine, _ := open(t)
-	machine.On("gh api", commandtest.Fail(4))
-
-	err := f.AskAuthor(t.Context())
-
-	if command.Code(err) != 4 || f.Author != (host.Account{}) {
-		t.Errorf("AskAuthor = %v with the author %+v, want the exit code 4 of gh and no author", err, f.Author)
-	}
-}
-
 func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	f, _, _ := open(t)
-	f.Author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -283,7 +254,9 @@ func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	// The name stands in single quotes, so that the space in it stays.
 	want := "MOSAIC_IMAGE=" + stackImage + "\n" +
 		"MOSAIC_AUTHOR_NAME='Shop Developer'\n" +
-		"MOSAIC_AUTHOR_EMAIL=12345+shop-dev@users.noreply.example.com\n"
+		"MOSAIC_AUTHOR_EMAIL=12345+shop-dev@users.noreply.example.com\n" +
+		// The time the containers live, in seconds.
+		"MOSAIC_LIFETIME=5400\n"
 	if got := written(t, f, ".env"); got != want {
 		t.Errorf("stack/.env reads %q, want %q", got, want)
 	}
@@ -296,7 +269,7 @@ func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 func TestStartStartsTheServicesOfTheStackAndWaitsForThem(t *testing.T) {
 	f, machine, _ := open(t)
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -310,26 +283,16 @@ func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
 	f, machine, _ := open(t)
 	f.Project.Stack = "rust"
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author, 90*time.Minute)
 
 	if !errors.Is(err, stack.ErrNoStack) || len(machine.Calls) != 0 {
 		t.Errorf("Start = %v after the commands %q, want %v and no command", err, machine.Calls, stack.ErrNoStack)
 	}
 }
 
-// packing lets the stand-in for Git write a bundle of the given content, as git bundle create does.
-func packing(machine *commandtest.Fake, content string) {
-	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
-		if err := os.MkdirAll(filepath.Dir(c.Args[3]), 0o750); err != nil {
-			return err
-		}
-		return os.WriteFile(c.Args[3], []byte(content), 0o600)
-	})
-}
-
 func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
 	f, machine, _ := open(t)
-	packing(machine, "the commits of the branch")
+	machine.On("git bundle create", commandtest.Pack("the commits of the branch"))
 	received := ""
 	machine.On(compose(f)+" exec --no-TTY app sh -c mkdir", func(_ context.Context, c command.Command) error {
 		content, err := io.ReadAll(c.In)
@@ -366,7 +329,7 @@ func TestHandInEndsAtTheCommandThatFails(t *testing.T) {
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)
-		packing(machine, "the commits of the branch")
+		machine.On("git bundle create", commandtest.Pack("the commits of the branch"))
 		machine.On(c.fails, commandtest.Fail(7))
 
 		err := f.HandIn(t.Context(), "feat/notes")
@@ -465,21 +428,34 @@ func TestWorkHandsTheCertificatesOfTheMachineToTheAgent(t *testing.T) {
 	received := receiving(machine)
 	trust := filepath.Join(file(t, "machine.crt", "the certificates"), "machine.crt")
 
-	err := f.Work(t.Context(), folder.Work{Command: []string{"claude", "--print"}, Task: "Build the issue.", Trust: trust})
+	// The variable is the one the agent names: the folder knows no name of its own.
+	err := f.Work(t.Context(), folder.Work{Command: []string{"agent", "--print"}, Task: "Build the issue.", Trust: trust, TrustVariable: "SSL_CERT_FILE"})
 
 	want := []string{
 		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
-		compose(f) + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print",
+		compose(f) + " exec --no-TTY --env SSL_CERT_FILE=/tmp/mosaic/ca.crt app agent --print",
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"the certificates", "Build the issue."}) {
 		t.Errorf("Work = %v after the commands %q with the inputs %q, want %q with the certificates and the task", err, machine.Calls, *received, want)
 	}
 }
 
+func TestWorkHandsNoCertificatesToAnAgentThatNamesNoVariableForThem(t *testing.T) {
+	f, machine, _ := open(t)
+	trust := filepath.Join(file(t, "machine.crt", "the certificates"), "machine.crt")
+
+	err := f.Work(t.Context(), folder.Work{Command: []string{"agent"}, Task: "x", Trust: trust})
+
+	if err != nil {
+		t.Fatalf("Work = %v", err)
+	}
+	only(t, machine, compose(f)+" exec --no-TTY app agent")
+}
+
 func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t *testing.T) {
 	f, machine, _ := open(t)
 
-	missing := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x", Trust: filepath.Join(t.TempDir(), "missing.crt")})
+	missing := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x", Trust: filepath.Join(t.TempDir(), "missing.crt"), TrustVariable: "NODE_EXTRA_CA_CERTS"})
 
 	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 0 {
 		t.Errorf("Work = %v after the commands %q, want the missing file named and no agent started", missing, machine.Calls)
@@ -490,14 +466,11 @@ func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t
 	}
 }
 
-// start is the commit the repos of the tests stand at.
-const start = "0123456789abcdef0123456789abcdef01234567"
-
 // standing lets the stand-in for Git name the commit the repo stands at, and makes the folder of the stack that
 // takes the bundle.
 func standing(t *testing.T, f folder.Folder, machine *commandtest.Fake) {
 	t.Helper()
-	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
+	machine.On("git rev-parse --verify HEAD", commandtest.Print(commandtest.Commit+"\n"))
 	if err := os.MkdirAll(filepath.Join(f.Path, "stack"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -506,25 +479,24 @@ func standing(t *testing.T, f folder.Folder, machine *commandtest.Fake) {
 func TestFetchCommitsBringsWhatTheBranchGainedOutAsABundle(t *testing.T) {
 	f, machine, _ := open(t)
 	standing(t, f, machine)
-	machine.On(compose(f)+" exec --no-TTY app cat", commandtest.Print("the commits of the agent"))
+	machine.On(compose(f)+" exec --no-TTY app git bundle create", commandtest.Print("the commits of the agent"))
 
 	err := f.FetchCommits(t.Context(), "feat/notes")
 
 	bundle := filepath.Join(f.Path, "stack", "out.bundle")
 	want := []string{
 		"git rev-parse --verify HEAD",
-		compose(f) + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
-		compose(f) + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
+		compose(f) + " exec --no-TTY app git bundle create --quiet - " + commandtest.Commit + "..feat/notes",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + bundle + " feat/notes",
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
 		t.Fatalf("FetchCommits = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))
 	}
 	if got, read := os.ReadFile(bundle); read != nil || string(got) != "the commits of the agent" {
-		t.Errorf("the bundle on the machine reads %q, %v, want what the container printed", got, read)
+		t.Errorf("the bundle on the machine reads %q, %v, want what Git in the container printed", got, read)
 	}
 	// Git asks and takes in the repo.
-	if asked, taken := machine.Commands[0], machine.Commands[3]; asked.Dir != f.Repo() || taken.Dir != f.Repo() {
+	if asked, taken := machine.Commands[0], machine.Commands[2]; asked.Dir != f.Repo() || taken.Dir != f.Repo() {
 		t.Errorf("git ran in %q and %q, want the repo %q twice", asked.Dir, taken.Dir, f.Repo())
 	}
 }
@@ -537,7 +509,7 @@ func TestFetchCommitsEndsAtTheCommandThatFails(t *testing.T) {
 		{"the question for the commit", "git rev-parse", 1},
 		// Git refuses to pack a bundle without a commit: an agent that committed nothing ends the run here.
 		{"the packing in the container", "docker compose", 2},
-		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", 4},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", 3},
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)
@@ -638,7 +610,7 @@ func TestCheckRunsTheCheckOfTheStackInTheAppContainer(t *testing.T) {
 
 func TestStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
 	steps := map[string]func(folder.Folder) error{
-		"Start": func(f folder.Folder) error { return f.Start(t.Context()) },
+		"Start": func(f folder.Folder) error { return f.Start(t.Context(), author, 90*time.Minute) },
 		"Check": func(f folder.Folder) error { return f.Check(t.Context()) },
 	}
 	for name, step := range steps {

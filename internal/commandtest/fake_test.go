@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -84,5 +86,45 @@ func TestAnAnswerSeesTheCommandAndCanActForTheProgram(t *testing.T) {
 
 	if err != nil || seen != "/work/shop" {
 		t.Errorf("Run = %v and the answer saw %q, want it to see the folder /work/shop", err, seen)
+	}
+}
+
+func TestMachineAnswersWhatAWholeRunAsks(t *testing.T) {
+	machine := commandtest.Machine()
+	asks := map[string]string{
+		"gh":  commandtest.Account,
+		"git": commandtest.Commit + "\n",
+	}
+	for name, want := range asks {
+		args := map[string][]string{"gh": {"api", "user"}, "git": {"rev-parse", "--verify", "HEAD"}}[name]
+		var out bytes.Buffer
+
+		err := machine.Run(t.Context(), command.Command{Name: name, Args: args, Out: &out})
+
+		if err != nil || out.String() != want {
+			t.Errorf("%s %v = %q, %v, want %q", name, args, out.String(), err, want)
+		}
+	}
+	var out bytes.Buffer
+	if err := machine.Run(t.Context(), command.Command{Name: "gh", Args: []string{"pr", "create"}, Out: &out}); err != nil || out.String() != commandtest.PullRequest+"\n" {
+		t.Errorf("gh pr create = %q, %v, want the address of the pull request", out.String(), err)
+	}
+}
+
+func TestPackWritesTheBundleGitIsAskedFor(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "stack", "in.bundle")
+	pack := command.Command{Name: "git", Args: []string{"bundle", "create", "--quiet", file, "feat/notes"}}
+
+	err := commandtest.Pack("the commits")(t.Context(), pack)
+
+	if got, read := os.ReadFile(file); err != nil || read != nil || string(got) != "the commits" {
+		t.Errorf("Pack = %v and the bundle reads %q, %v, want the content in the file the command names", err, got, read)
+	}
+}
+
+func TestSignedInHoldsASignInOfTheAgentAndNoCertificates(t *testing.T) {
+	if commandtest.SignedIn("CLAUDE_CODE_OAUTH_TOKEN") == "" || commandtest.SignedIn("NODE_EXTRA_CA_CERTS") != "" {
+		t.Errorf("SignedIn = %q for the sign-in and %q for the certificates, want a value and none",
+			commandtest.SignedIn("CLAUDE_CODE_OAUTH_TOKEN"), commandtest.SignedIn("NODE_EXTRA_CA_CERTS"))
 	}
 }

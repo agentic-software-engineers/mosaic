@@ -14,6 +14,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestSaveWritesItsFile(t *testing.T) {
@@ -113,19 +114,9 @@ func TestIssueRefusesNamesAndNumbersThatCannotNameAFolder(t *testing.T) {
 	}
 }
 
-// shop is a store that holds the project shop.
-func shop(t *testing.T) (*store.Store, string) {
-	t.Helper()
-	root := t.TempDir()
-	s := store.Open(root)
-	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
-		t.Fatalf("project.Save = %v", err)
-	}
-	return s, root
-}
-
 func TestIssuesAreListedByNumber(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 	for _, number := range []string{"1000", "002", "999", "001"} {
 		if err := issue.Save(s, "shop", issue.Issue{Number: number, Title: "Issue " + number, State: issue.StateEntered, Branch: "feat/notes"}); err != nil {
 			t.Fatalf("Save = %v", err)
@@ -147,7 +138,7 @@ func TestIssuesAreListedByNumber(t *testing.T) {
 }
 
 func TestIssuesOfAProjectWithoutIssuesAreNone(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	issues, err := issue.List(s, "shop")
 
@@ -157,7 +148,7 @@ func TestIssuesOfAProjectWithoutIssuesAreNone(t *testing.T) {
 }
 
 func TestIssuesNeedAProjectTheStoreHolds(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	_, missing := issue.List(s, "blog")
 	_, name := issue.List(s, "../shop")
@@ -168,7 +159,7 @@ func TestIssuesNeedAProjectTheStoreHolds(t *testing.T) {
 }
 
 func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	first, err1 := issue.Add(s, "shop", "  Notes  ", "A page for notes.", "feat/notes")
 	second, err2 := issue.Add(s, "shop", "Edit notes", "Notes can be changed.", "feat/notes")
@@ -187,8 +178,8 @@ func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
 }
 
 func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
-	s, _ := shop(t)
-	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateMerged, Branch: "feat/notes"}); err != nil {
+	s := storetest.WithShop(t)
+	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateBuilt, Branch: "feat/notes"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
@@ -200,7 +191,8 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 }
 
 func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 	description := "A page for notes.\n\n- with a title\n"
 
 	entry, err := issue.Add(s, "shop", "Notes", description, "feat/notes")
@@ -212,7 +204,8 @@ func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 }
 
 func TestAddRefusesABranchOfAnotherForm(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 
 	_, missing := issue.Add(s, "shop", "Notes", "A page for notes.", "")
 	_, main := issue.Add(s, "shop", "Notes", "A page for notes.", "main")
@@ -227,7 +220,8 @@ func TestAddRefusesABranchOfAnotherForm(t *testing.T) {
 }
 
 func TestAddRefusesWhatSaysNothing(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 
 	_, empty := issue.Add(s, "shop", "  ", "A page for notes.", "feat/notes")
 	_, lines := issue.Add(s, "shop", "Notes\nand more", "A page for notes.", "feat/notes")
@@ -242,7 +236,7 @@ func TestAddRefusesWhatSaysNothing(t *testing.T) {
 }
 
 func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	_, missing := issue.Add(s, "blog", "Notes", "A page for notes.", "feat/notes")
 	_, name := issue.Add(s, "../shop", "Notes", "A page for notes.", "feat/notes")
@@ -253,7 +247,7 @@ func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
 }
 
 func TestDescriptionIsReadBackAsWritten(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	want := "A page for notes.\n\n- with a title\n"
 	entry, err := issue.Add(s, "shop", "Notes", want, "feat/notes")
 	if err != nil {
@@ -268,7 +262,7 @@ func TestDescriptionIsReadBackAsWritten(t *testing.T) {
 }
 
 func TestDescriptionNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	_, missing := issue.Description(s, "shop", "007")
 	_, name := issue.Description(s, "../shop", "001")
@@ -291,7 +285,8 @@ func sketch(t *testing.T, content string) string {
 }
 
 func TestAddInputCopiesTheDocumentToTheIssue(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 	entry, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("Add = %v", err)
@@ -313,7 +308,7 @@ func TestAddInputCopiesTheDocumentToTheIssue(t *testing.T) {
 }
 
 func TestAddInputRefusesASecondDocumentOfTheSameName(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err := issue.AddInput(s, "shop", entry.Number, sketch(t, "a box")); err != nil {
 		t.Fatalf("AddInput = %v", err)
@@ -329,7 +324,7 @@ func TestAddInputRefusesASecondDocumentOfTheSameName(t *testing.T) {
 }
 
 func TestAddInputRefusesWhatIsNoFile(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 
 	folder := issue.AddInput(s, "shop", entry.Number, t.TempDir())
@@ -341,7 +336,8 @@ func TestAddInputRefusesWhatIsNoFile(t *testing.T) {
 }
 
 func TestAddInputNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s, root := shop(t)
+	s := storetest.WithShop(t)
+	root := s.Path()
 	file := sketch(t, "a box")
 
 	missing := issue.AddInput(s, "shop", "007", file)
@@ -357,7 +353,7 @@ func TestAddInputNeedsAnIssueTheProjectHolds(t *testing.T) {
 }
 
 func TestAddInputTakesADocumentOfUpToTenMegabytes(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	const limit = 10 << 20
 	atLimit, above := sketch(t, ""), sketch(t, "")
@@ -389,6 +385,8 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a title of 121 characters", func(i *issue.Issue) { i.Title = strings.Repeat("ä", 121) }, issue.ErrTitle},
 		{"no state", func(i *issue.Issue) { i.State = "" }, issue.ErrState},
 		{"a state that is none", func(i *issue.Issue) { i.State = "fertig" }, issue.ErrState},
+		{"a state Mosaic no longer has", func(i *issue.Issue) { i.State = "merged" }, issue.ErrState},
+		{"the old word for a broken issue", func(i *issue.Issue) { i.State = "stuck" }, issue.ErrState},
 		{"no branch", func(i *issue.Issue) { i.Branch = "" }, issue.ErrBranch},
 		{"the main branch", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
 		{"a branch that starts with a hyphen", func(i *issue.Issue) { i.Branch = "--force" }, issue.ErrBranch},
@@ -432,7 +430,7 @@ func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
 }
 
 func TestAddLimitsTheLengthOfTitleAndDescription(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	_, title := issue.Add(s, "shop", strings.Repeat("a", 121), "A page for notes.", "feat/notes")
 	_, description := issue.Add(s, "shop", "Notes", strings.Repeat("ä", 100001), "feat/notes")
@@ -445,7 +443,7 @@ func TestAddLimitsTheLengthOfTitleAndDescription(t *testing.T) {
 }
 
 func TestAddInputTakesAtMostTwentyDocuments(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	for i := range 20 {
 		path := filepath.Join(t.TempDir(), fmt.Sprintf("sketch-%d.txt", i))
@@ -513,7 +511,7 @@ func TestCheckInputsRefusesWhatCannotBeADocument(t *testing.T) {
 }
 
 func TestInputsListsTheDocumentsOfAnIssueByName(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	without, err := issue.Inputs(s, "shop", entry.Number)
 	if err != nil || len(without) != 0 {
@@ -534,7 +532,7 @@ func TestInputsListsTheDocumentsOfAnIssueByName(t *testing.T) {
 }
 
 func TestInputsNeedAnIssueTheProjectHolds(t *testing.T) {
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 
 	_, err := issue.Inputs(s, "shop", "007")
 
@@ -562,7 +560,7 @@ func TestEveryErrorOfAnIssueHasItsKind(t *testing.T) {
 			t.Errorf("%q is not of the kind %q", err, kind)
 		}
 	}
-	s, _ := shop(t)
+	s := storetest.WithShop(t)
 	if _, err := issue.Read(s, "shop", "007"); !errors.Is(err, fault.ErrNotExist) {
 		t.Errorf("Read of a missing issue = %v, want an error of the kind %q", err, fault.ErrNotExist)
 	}

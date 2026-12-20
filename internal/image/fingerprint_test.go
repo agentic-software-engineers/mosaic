@@ -1,8 +1,6 @@
 package image
 
 import (
-	"os"
-	"path/filepath"
 	"regexp"
 	"testing"
 	"testing/fstest"
@@ -62,21 +60,6 @@ func TestFingerprintChangesWithEveryChangeOfTheFiles(t *testing.T) {
 
 		if err != nil || changed == base {
 			t.Errorf("%s: fingerprint = %q, %v, want another one than %q", name, changed, err, base)
-		}
-	}
-}
-
-func TestUnpackWritesEveryFileOfTheStackIntoTheFolder(t *testing.T) {
-	dir := t.TempDir()
-
-	if err := unpack(small(), dir); err != nil {
-		t.Fatalf("unpack = %v", err)
-	}
-
-	for name, file := range small() {
-		got, err := os.ReadFile(filepath.Join(dir, name))
-		if err != nil || string(got) != string(file.Data) {
-			t.Errorf("%s reads %q, %v, want %q", name, got, err, file.Data)
 		}
 	}
 }

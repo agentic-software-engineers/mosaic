@@ -11,10 +11,11 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestLockRefusesASecondRunUntilTheFirstGivesTheProjectFree(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	unlock, err := run.Lock(s, "shop")
 	if err != nil {
 		t.Fatalf("Lock = %v", err)
@@ -36,7 +37,7 @@ func TestLockRefusesASecondRunUntilTheFirstGivesTheProjectFree(t *testing.T) {
 }
 
 func TestLockOfOneProjectLeavesTheOthersFree(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	if err := project.Save(s, project.Project{Name: "blog", Repo: "https://example.com/team/blog.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
 		t.Fatalf("project.Save = %v", err)
 	}
@@ -63,7 +64,8 @@ func TestLockIsFreeAgainWhenItsProgramEndsWithoutGivingItFree(t *testing.T) {
 		}
 		return
 	}
-	s, root := notes(t)
+	s := storetest.WithIssue(t)
+	root := s.Path()
 	t.Setenv("MOSAIC_TEST_LOCK", root)
 	again := command.Command{Name: os.Args[0], Args: []string{"-test.run=^" + t.Name() + "$"}}
 	if err := (command.System{}).Run(t.Context(), again); err != nil {

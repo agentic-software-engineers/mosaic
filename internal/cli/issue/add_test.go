@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // call runs mosaic issue with the given words over the given store and hands back what it wrote.
@@ -25,16 +26,6 @@ func call(s *store.Store, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// shop is a store that holds the project shop.
-func shop(t *testing.T) *store.Store {
-	t.Helper()
-	s := store.Open(t.TempDir())
-	if err := project.Add(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
-		t.Fatalf("project.Add = %v", err)
-	}
-	return s
-}
-
 // document writes a file of the given name into a folder of its own and returns its path.
 func document(t *testing.T, name string) string {
 	t.Helper()
@@ -46,12 +37,12 @@ func document(t *testing.T, name string) string {
 }
 
 func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 
 	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.\n\n- with a title", "--branch", "feat/notes",
 		"--input", document(t, "sketch.txt"), "--input", document(t, "concept.md"))
 
-	if err != nil || out != "✓ Issue 001 is entered\n" {
+	if err != nil || out != "✓ Issue 001 of shop is entered\n" {
 		t.Fatalf("issue add = %q, %v, want the issue 001 named as entered", out, err)
 	}
 	entered, _ := issue.Read(s, "shop", "001")
@@ -66,14 +57,14 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 }
 
 func TestAddGivesTheNextNumber(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	if _, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"); err != nil {
 		t.Fatalf("issue add = %v", err)
 	}
 
 	out, err := call(s, "add", "shop", "--title", "Edit notes", "--description", "Notes can be changed.", "--branch", "feat/notes")
 
-	if err != nil || out != "✓ Issue 002 is entered\n" {
+	if err != nil || out != "✓ Issue 002 of shop is entered\n" {
 		t.Errorf("issue add = %q, %v, want the issue 002 named as entered", out, err)
 	}
 }
@@ -98,7 +89,7 @@ func TestAddRefusesWhatIsWrongAndEntersNothing(t *testing.T) {
 		{"a wrong document behind a right one", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", folder}, issue.ErrInput},
 	}
 	for _, c := range cases {
-		s := shop(t)
+		s := storetest.WithShop(t)
 
 		out, err := call(s, c.args...)
 
@@ -114,14 +105,14 @@ func TestAddNeedsItsProjectItsTitleItsDescriptionAndItsBranch(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no project", []string{"add", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, "accepts 1 arg(s), received 0"},
-		{"no description", []string{"add", "shop", "--title", "Notes", "--branch", "feat/notes"}, `required flag(s) "description" not set`},
-		{"no branch", []string{"add", "shop", "--title", "Notes", "--description", "x"}, `required flag(s) "branch" not set`},
-		{"nothing but the project", []string{"add", "shop"}, `required flag(s) "branch", "description", "title" not set`},
-		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "unknown flag: --file"},
+		{"no project", []string{"add", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, "wrong use of the command: it takes 1 value and got 0 (usage: issue add <project>)"},
+		{"no description", []string{"add", "shop", "--title", "Notes", "--branch", "feat/notes"}, "wrong use of the command: it needs --description (usage: issue add <project>)"},
+		{"no branch", []string{"add", "shop", "--title", "Notes", "--description", "x"}, "wrong use of the command: it needs --branch (usage: issue add <project>)"},
+		{"nothing but the project", []string{"add", "shop"}, "wrong use of the command: it needs --title, --description, --branch (usage: issue add <project>)"},
+		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "wrong use of the command: unknown flag: --file (usage: issue add <project>)"},
 	}
 	for _, c := range cases {
-		s := shop(t)
+		s := storetest.WithShop(t)
 
 		_, err := call(s, c.args...)
 

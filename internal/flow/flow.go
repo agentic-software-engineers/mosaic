@@ -18,9 +18,16 @@ import (
 // removalTime is how long the removal of a project folder gets when the work itself was stopped.
 const removalTime = 2 * time.Minute
 
-// AgentTime is how long the coding agent gets for one issue. The container of the agent lives longer than that
-// by itself, as the stack says: that is the net below, for a program that is gone before the time is up.
+// AgentTime is how long the coding agent gets for one issue.
 const AgentTime = 60 * time.Minute
+
+// spare is how much longer than the agent's time its container lives. The container ends by itself then, with
+// everything that runs in it: that is the net below, for a program that is gone before the agent's time is up.
+const spare = 30 * time.Minute
+
+// cageTrust names the variable in which a cage of o3s names its file of certificates. The proxy of the cage reads
+// the encrypted connections, so the agent in the container needs the same file to reach its model.
+const cageTrust = "NODE_EXTRA_CA_CERTS"
 
 // ErrAgentTime is the error for an agent that did not end in its time.
 var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
@@ -57,6 +64,11 @@ func (f Flow) walk(ctx context.Context, steps ...step) error {
 		}
 	}
 	return nil
+}
+
+// note writes a line that belongs to the step above it, set in.
+func (f Flow) note(format string, values ...any) error {
+	return f.say("    "+format, values...)
 }
 
 // say writes one line for the developer.

@@ -14,24 +14,11 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // started is the start of the runs the tests save.
 var started = time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
-
-// notes is a store that holds the project shop with the issue 001.
-func notes(t *testing.T) (*store.Store, string) {
-	t.Helper()
-	root := t.TempDir()
-	s := store.Open(root)
-	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
-		t.Fatalf("project.Save = %v", err)
-	}
-	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
-		t.Fatalf("issue.Add = %v", err)
-	}
-	return s, root
-}
 
 // save writes the runs of the issue 001 with the given numbers.
 func save(t *testing.T, s *store.Store, numbers ...int) {
@@ -62,16 +49,36 @@ func TestSaveWritesItsFile(t *testing.T) {
 	}
 }
 
+func TestReasonIsTheFirstLineCutToTheLengthARunTakes(t *testing.T) {
+	cases := map[string]string{
+		"Clone the repo: git ended with exit code 128": "Clone the repo: git ended with exit code 128",
+		"the first line\nthe second line":              "the first line",
+		"a line from Windows\r\nand more":              "a line from Windows",
+		strings.Repeat("ä", 600):                       strings.Repeat("ä", 500),
+		"":                                             "",
+	}
+	for text, want := range cases {
+		got := run.Reason(text)
+
+		if got != want {
+			t.Errorf("Reason(%q) = %q, want %q", text, got, want)
+		}
+		// What Reason hands back is what a run takes as its reason.
+		ended := run.Run{Number: 1, Started: started, Ended: started, Result: run.ResultBroken, Reason: got}
+		if err := ended.Check(); err != nil {
+			t.Errorf("a run with the reason %q gives %v, want it accepted", got, err)
+		}
+	}
+}
+
 func TestRunIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
 	want := run.Run{
-		Number:      2,
-		Started:     started,
-		Ended:       started.Add(30 * time.Minute),
-		Result:      run.ResultDone,
-		Reason:      "all checks are green",
-		Branch:      "feat/notes",
-		PullRequest: "https://example.com/team/shop/pull/1",
+		Number:  2,
+		Started: started,
+		Ended:   started.Add(30 * time.Minute),
+		Result:  run.ResultBroken,
+		Reason:  "Clone the repo: git ended with exit code 128",
 	}
 	if err := run.Save(s, "shop", "001", want); err != nil {
 		t.Fatalf("Save = %v", err)
@@ -154,12 +161,9 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"an end without a result", func(r *run.Run) { r.Result = "" }, run.ErrResult},
 		{"a result without an end", func(r *run.Run) { r.Ended = time.Time{} }, run.ErrResult},
 		{"a result that is none", func(r *run.Run) { r.Result = "fertig" }, run.ErrResult},
+		{"a result Mosaic no longer has", func(r *run.Run) { r.Result = "stuck" }, run.ErrResult},
 		{"a reason of two lines", func(r *run.Run) { r.Reason = "no Docker\nand more" }, run.ErrReason},
 		{"a reason of 501 characters", func(r *run.Run) { r.Reason = strings.Repeat("ä", 501) }, run.ErrReason},
-		{"a branch that is not one of Mosaic", func(r *run.Run) { r.Branch = "main" }, issue.ErrBranch},
-		{"a branch that starts with a hyphen", func(r *run.Run) { r.Branch = "--force" }, issue.ErrBranch},
-		{"a pull request without https", func(r *run.Run) { r.PullRequest = "http://example.com/pull/1" }, issue.ErrPullRequest},
-		{"a pull request that starts with a hyphen", func(r *run.Run) { r.PullRequest = "--repo=x" }, issue.ErrPullRequest},
 	}
 	for _, c := range cases {
 		root := t.TempDir()
@@ -179,7 +183,7 @@ func TestSaveTakesTheOutermostValuesThatAreAllowed(t *testing.T) {
 		Number:  999,
 		Started: started,
 		Ended:   started,
-		Result:  run.ResultStuck,
+		Result:  run.ResultBroken,
 		Reason:  strings.Repeat("ä", 500),
 	}
 
@@ -189,7 +193,7 @@ func TestSaveTakesTheOutermostValuesThatAreAllowed(t *testing.T) {
 }
 
 func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	before := time.Now().UTC().Truncate(time.Second)
 
 	first, err1 := run.Add(s, "shop", "001")
@@ -211,7 +215,7 @@ func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
 }
 
 func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	save(t, s, 2, 9)
 
 	added, err := run.Add(s, "shop", "001")
@@ -222,7 +226,7 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 }
 
 func TestAddRefusesTheThousandthRun(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	save(t, s, 999)
 
 	_, err := run.Add(s, "shop", "001")
@@ -233,7 +237,8 @@ func TestAddRefusesTheThousandthRun(t *testing.T) {
 }
 
 func TestAddNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s, root := notes(t)
+	s := storetest.WithIssue(t)
+	root := s.Path()
 
 	_, err := run.Add(s, "shop", "007")
 
@@ -244,7 +249,8 @@ func TestAddNeedsAnIssueTheProjectHolds(t *testing.T) {
 }
 
 func TestRunsAreListedByNumber(t *testing.T) {
-	s, root := notes(t)
+	s := storetest.WithIssue(t)
+	root := s.Path()
 	save(t, s, 10, 2, 1)
 	runs := filepath.Join(root, "projects", "shop", "issues", "001", "runs")
 	// None of these is a run: no number, another spelling of 1, no run.json.
@@ -266,7 +272,7 @@ func TestRunsAreListedByNumber(t *testing.T) {
 }
 
 func TestRunsOfAnIssueWithoutRunsAreNone(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 
 	listed, err := run.List(s, "shop", "001")
 
@@ -276,7 +282,7 @@ func TestRunsOfAnIssueWithoutRunsAreNone(t *testing.T) {
 }
 
 func TestRunsNeedAnIssueTheProjectHolds(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 
 	_, err := run.List(s, "shop", "007")
 

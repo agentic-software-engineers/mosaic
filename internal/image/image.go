@@ -28,31 +28,28 @@ func Name(stackName string) (string, error) {
 	return "mosaic-" + stackName + ":" + mark, nil
 }
 
-// Ensure makes sure the image of a stack is on this machine and hands back its name. An image that is missing is
-// built: built says whether that happened.
-func Ensure(ctx context.Context, r command.Runner, stackName string) (name string, built bool, err error) {
-	name, err = Name(stackName)
+// Ensure makes sure the image of a stack is on this machine. An image that is missing is built: built says
+// whether that happened.
+func Ensure(ctx context.Context, r command.Runner, stackName string) (built bool, err error) {
+	name, err := Name(stackName)
 	if err != nil {
-		return "", false, err
-	}
-	inspect := command.Command{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", name}}
-	found := r.Run(ctx, inspect)
-	if found == nil {
-		return name, false, nil
+		return false, err
 	}
 	// Docker ends with 1 for an image it does not have, and with 1 too when it does not answer: then the build
-	// fails and says so. Every other end is a failure of the question itself.
-	if command.Code(found) != 1 {
-		return "", false, found
+	// fails and says so.
+	inspect := command.Command{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", name}}
+	found, err := command.Asks(ctx, r, inspect)
+	if err != nil || found {
+		return false, err
 	}
 	files, err := stack.Files(stackName)
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	if err := build(ctx, r, files, name); err != nil {
-		return "", false, err
+		return false, err
 	}
-	return name, true, nil
+	return true, nil
 }
 
 // build writes the files of a stack into a folder of their own, lets Docker build the image from it and removes
@@ -67,15 +64,10 @@ func build(ctx context.Context, r command.Runner, files fs.FS, name string) (err
 			err = removed
 		}
 	}()
-	if err := unpack(files, dir); err != nil {
+	if err := os.CopyFS(dir, files); err != nil {
 		return err
 	}
 	return r.Run(ctx, command.Command{Name: "docker", Args: []string{"build", "--tag", name, dir}})
-}
-
-// unpack writes the files of a stack into a folder.
-func unpack(files fs.FS, dir string) error {
-	return os.CopyFS(dir, files)
 }
 
 // fingerprint is a short text that stands for the files of a stack: twelve characters that change with every

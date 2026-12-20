@@ -22,8 +22,6 @@ type Command struct {
 	Dir  string
 	Name string
 	Args []string
-	// Unset names the variables the program does not get from the environment.
-	Unset []string
 	// Set holds variables the program gets on top of the environment, each as NAME=value.
 	Set []string
 	// In holds what the program reads as its input. Without it the program reads nothing.
@@ -36,9 +34,9 @@ func (c Command) String() string {
 	return strings.Join(append([]string{c.Name}, c.Args...), " ")
 }
 
-// WithValues is the command with values from outside added behind its arguments. Args holds what Mosaic itself
-// wrote; everything that comes from outside goes through here. A value that is empty or starts with a hyphen is
-// refused.
+// WithValues is the command with values from outside added behind its arguments. It is the way for a value that
+// has no check of its own, such as the address of a repo: a value that is empty or starts with a hyphen is
+// refused. A value its own block has checked, such as a branch, stands in Args.
 func (c Command) WithValues(values ...string) (Command, error) {
 	for _, value := range values {
 		if value == "" || value[0] == '-' {
@@ -78,6 +76,20 @@ func Code(err error) int {
 		return exit.Code
 	default:
 		return -1
+	}
+}
+
+// Asks runs a command that answers a question by its exit code: 0 says yes, 1 says no. Every other end is an
+// error of the question itself.
+func Asks(ctx context.Context, r Runner, c Command) (bool, error) {
+	err := r.Run(ctx, c)
+	switch Code(err) {
+	case 0:
+		return true, nil
+	case 1:
+		return false, nil
+	default:
+		return false, err
 	}
 }
 

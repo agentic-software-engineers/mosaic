@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"reflect"
 	"testing"
 
@@ -94,6 +95,28 @@ func TestOutputReturnsTheErrorOfTheProgram(t *testing.T) {
 
 	if !errors.Is(err, failed) || got != "partial" {
 		t.Errorf("Output = %q, %v, want %q and %v", got, err, "partial", failed)
+	}
+}
+
+func TestAsksReadsTheExitCodeAsYesOrNo(t *testing.T) {
+	broken := errors.New("the program is not installed")
+	cases := []struct {
+		name   string
+		answer error
+		want   bool
+		failed error
+	}{
+		{"the exit code 0", nil, true, nil},
+		{"the exit code 1", command.Exit{Command: "git", Code: 1}, false, nil},
+		{"another exit code", command.Exit{Command: "git", Code: 128}, false, command.Exit{Command: "git", Code: 128}},
+		{"a program that did not run", broken, false, broken},
+	}
+	for _, c := range cases {
+		got, err := command.Asks(t.Context(), printer{err: c.answer}, command.Command{Name: "git", Out: io.Discard})
+
+		if got != c.want || !errors.Is(err, c.failed) || (c.failed == nil && err != nil) {
+			t.Errorf("%s: Asks = %v, %v, want %v and the error %v", c.name, got, err, c.want, c.failed)
+		}
 	}
 }
 

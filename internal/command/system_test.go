@@ -92,24 +92,6 @@ func TestRunDropsWhatHasNoWriter(t *testing.T) {
 	}
 }
 
-func TestRunKeepsTheUnsetVariablesFromTheProgram(t *testing.T) {
-	t.Setenv("MOSAIC_TEST_KEY", "secret")
-	t.Setenv("MOSAIC_TEST_OTHER", "kept")
-	var out bytes.Buffer
-	c := command.Command{
-		Name:  "sh",
-		Args:  []string{"-c", `echo "${MOSAIC_TEST_KEY:-gone} ${MOSAIC_TEST_OTHER:-gone}"`},
-		Unset: []string{"MOSAIC_TEST_KEY"},
-		Out:   &out,
-	}
-
-	err := command.System{}.Run(t.Context(), c)
-
-	if want := "gone kept\n"; err != nil || out.String() != want {
-		t.Errorf("Run = %v with %q, want no error with %q", err, out.String(), want)
-	}
-}
-
 func TestRunStopsTheProgramWhenTheContextEnds(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
 	defer cancel()
@@ -162,11 +144,10 @@ func TestRunPutsAVariableOfTheCommandOverTheOneOfTheEnvironment(t *testing.T) {
 	t.Setenv("MOSAIC_TEST_KEY", "old")
 	var out bytes.Buffer
 	c := command.Command{
-		Name:  "sh",
-		Args:  []string{"-c", `echo "$MOSAIC_TEST_KEY $MOSAIC_TEST_BOTH"`},
-		Unset: []string{"MOSAIC_TEST_BOTH"},
-		Set:   []string{"MOSAIC_TEST_KEY=new", "MOSAIC_TEST_BOTH=set"},
-		Out:   &out,
+		Name: "sh",
+		Args: []string{"-c", `echo "$MOSAIC_TEST_KEY $MOSAIC_TEST_BOTH"`},
+		Set:  []string{"MOSAIC_TEST_KEY=new", "MOSAIC_TEST_BOTH=set"},
+		Out:  &out,
 	}
 
 	err := command.System{}.Run(t.Context(), c)

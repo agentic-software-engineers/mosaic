@@ -21,7 +21,8 @@ func main() {
 }
 
 // run carries out one call of the command line and hands back the exit code of the program: 0 when the command
-// did its work, 1 when it failed. An error is printed to errOut. The runner starts the programs a command needs.
+// did its work, else the code of the kind of its error. An error is printed to errOut. The runner starts the
+// programs a command needs.
 func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 	// Whatever a command prints may hold text from outside: a title, a file name.
 	out, errOut = cli.Visible(out), cli.Visible(errOut)
@@ -31,15 +32,15 @@ func run(args []string, out, errOut io.Writer, runner command.Runner) int {
 	home, err := cli.Home()
 	if err != nil {
 		report(errOut, err)
-		return 1
+		return cli.ExitCode(err)
 	}
 	root := newRoot(&cli.App{Out: out, Store: store.Open(home), Runner: runner, Getenv: os.Getenv})
 	root.SetArgs(args)
-	if err := root.ExecuteContext(ctx); err != nil {
+	err = root.ExecuteContext(ctx)
+	if err != nil {
 		report(errOut, err)
-		return 1
 	}
-	return 0
+	return cli.ExitCode(err)
 }
 
 // report prints an error in one line. Where a program failed, the last lines it printed follow, set in: they say

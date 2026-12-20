@@ -2,7 +2,6 @@ package project_test
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -14,19 +13,13 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestSaveWritesItsFile(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
-	p := project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react"},
-	}
+	p := storetest.Shop()
 
 	if err := project.Save(s, p); err != nil {
 		t.Fatalf("Save = %v", err)
@@ -37,10 +30,7 @@ func TestSaveWritesItsFile(t *testing.T) {
     "repo": "https://example.com/team/shop.git",
     "host": "github",
     "stack": "plain",
-    "agent": "claude",
-    "options": {
-        "kit": "react"
-    }
+    "agent": "claude"
 }
 `
 	got, err := os.ReadFile(filepath.Join(root, "projects", "shop", "project.json"))
@@ -73,14 +63,7 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
 
 func TestProjectIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
-	want := project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react"},
-	}
+	want := storetest.Shop()
 	if err := project.Save(s, want); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
@@ -170,22 +153,22 @@ func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestAddWritesANewProject(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Add(s, valid()); err != nil {
+	if err := project.Add(s, storetest.Shop()); err != nil {
 		t.Fatalf("Add = %v", err)
 	}
 
 	got, err := project.Read(s, "shop")
-	if err != nil || !reflect.DeepEqual(got, valid()) {
-		t.Errorf("Read = %+v, %v, want %+v", got, err, valid())
+	if err != nil || !reflect.DeepEqual(got, storetest.Shop()) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, storetest.Shop())
 	}
 }
 
 func TestAddNeverWritesOverAProject(t *testing.T) {
 	s := store.Open(t.TempDir())
-	if err := project.Add(s, valid()); err != nil {
+	if err := project.Add(s, storetest.Shop()); err != nil {
 		t.Fatalf("Add = %v", err)
 	}
-	second := valid()
+	second := storetest.Shop()
 	second.Repo = "https://example.com/other/shop.git"
 
 	err := project.Add(s, second)
@@ -194,14 +177,14 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 	if !errors.Is(err, project.ErrExists) || err.Error() != "a project of this name exists: shop" {
 		t.Errorf("Add = %v, want %q", err, "a project of this name exists: shop")
 	}
-	if !reflect.DeepEqual(got, valid()) {
-		t.Errorf("the project is now %+v, want it as it was: %+v", got, valid())
+	if !reflect.DeepEqual(got, storetest.Shop()) {
+		t.Errorf("the project is now %+v, want it as it was: %+v", got, storetest.Shop())
 	}
 }
 
 func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
 	root := t.TempDir()
-	wrong := valid()
+	wrong := storetest.Shop()
 	wrong.Repo = "--upload-pack=x"
 
 	err := project.Add(store.Open(root), wrong)
@@ -209,27 +192,6 @@ func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
 	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrRepo) || len(entries) != 0 {
 		t.Errorf("Add = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrRepo)
 	}
-}
-
-// valid is a project that passes every check.
-func valid() project.Project {
-	return project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react"},
-	}
-}
-
-// many is a list of the given count of options with valid names.
-func many(count int, value string) map[string]string {
-	entries := make(map[string]string, count)
-	for i := range count {
-		entries[fmt.Sprintf("entry_%d", i)] = value
-	}
-	return entries
 }
 
 func TestSaveChecksEveryValue(t *testing.T) {
@@ -261,16 +223,10 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"an agent with a capital letter", func(p *project.Project) { p.Agent = "Claude" }, project.ErrAgent},
 		{"an agent that is the name of a model", func(p *project.Project) { p.Agent = "claude-fable-5-2" }, project.ErrAgent},
 		{"an agent that starts with a hyphen", func(p *project.Project) { p.Agent = "--print" }, project.ErrAgent},
-		{"an option without a value", func(p *project.Project) { p.Options["kit"] = "" }, project.ErrOptions},
-		{"an option that starts with a hyphen", func(p *project.Project) { p.Options["kit"] = "--force" }, project.ErrOptions},
-		{"an option with a space", func(p *project.Project) { p.Options["kit"] = "react blank" }, project.ErrOptions},
-		{"an option of 256 characters", func(p *project.Project) { p.Options["kit"] = strings.Repeat("a", 256) }, project.ErrOptions},
-		{"an option with a name that is none", func(p *project.Project) { p.Options["Kit-Name"] = "react" }, project.ErrOptions},
-		{"51 options", func(p *project.Project) { p.Options = many(51, "x") }, project.ErrOptions},
 	}
 	for _, c := range cases {
 		root := t.TempDir()
-		p := valid()
+		p := storetest.Shop()
 		c.change(&p)
 
 		err := project.Save(store.Open(root), p)
@@ -282,11 +238,10 @@ func TestSaveChecksEveryValue(t *testing.T) {
 }
 
 func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
-	p := valid()
+	p := storetest.Shop()
 	p.Name = strings.Repeat("a", 40)
 	p.Repo = "https://" + strings.Repeat("a", 247)
 	p.Stack = strings.Repeat("a", 40)
-	p.Options = many(50, strings.Repeat("a", 255))
 
 	if err := project.Save(store.Open(t.TempDir()), p); err != nil {
 		t.Errorf("Save = %v, want the project accepted", err)
@@ -325,7 +280,6 @@ func TestEveryErrorOfAProjectHasItsKind(t *testing.T) {
 		project.ErrHost:      fault.ErrInvalid,
 		project.ErrAgent:     fault.ErrInvalid,
 		project.ErrStack:     fault.ErrInvalid,
-		project.ErrOptions:   fault.ErrInvalid,
 	}
 	for err, kind := range kinds {
 		if !errors.Is(err, kind) {
@@ -355,7 +309,7 @@ func TestTheErrorOfAnAgentNamesEveryAgentThereIs(t *testing.T) {
 
 func TestAProjectTakesEveryAgentThereIs(t *testing.T) {
 	for _, name := range agent.Names() {
-		p := valid()
+		p := storetest.Shop()
 		p.Agent = name
 
 		if err := p.Check(); err != nil {
@@ -366,7 +320,7 @@ func TestAProjectTakesEveryAgentThereIs(t *testing.T) {
 
 func TestAProjectTakesEveryKindOfHostThereIs(t *testing.T) {
 	for _, name := range host.Names() {
-		p := valid()
+		p := storetest.Shop()
 		p.Host = name
 
 		if err := p.Check(); err != nil {
@@ -387,16 +341,6 @@ func TestTheRulesOfAProjectCanBeAskedFromOutside(t *testing.T) {
 		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 40), false},
 		{"stack name", project.IsStackName, "", false},
 		{"stack name", project.IsStackName, "../plain", false},
-		{"entry name", project.IsEntryName, "pg_admin2", true},
-		{"entry name", project.IsEntryName, "pg-admin", false},
-		{"entry name", project.IsEntryName, "App", false},
-		{"entry name", project.IsEntryName, "", false},
-		{"option value", project.IsOptionValue, "react", true},
-		{"option value", project.IsOptionValue, strings.Repeat("a", 255), true},
-		{"option value", project.IsOptionValue, strings.Repeat("a", 256), false},
-		{"option value", project.IsOptionValue, "--force", false},
-		{"option value", project.IsOptionValue, "no kit", false},
-		{"option value", project.IsOptionValue, "", false},
 	}
 	for _, c := range cases {
 		if got := c.is(c.text); got != c.want {
