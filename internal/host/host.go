@@ -16,6 +16,9 @@ import (
 // ErrNoHost is the error for a kind of Git host Mosaic has no way to.
 var ErrNoHost = fault.Invalid("no such kind of Git host")
 
+// ErrRepo is the error for a repo address that does not name a server, an owner and a repo.
+var ErrRepo = fault.Invalid("a repo address names its server, its owner and its repo, such as https://github.com/team/shop.git")
+
 // ErrAccount is the error for an answer of the host that does not name the account of its sign-in.
 var ErrAccount = fault.Failed("the Git host did not say whom its sign-in belongs to")
 
@@ -25,6 +28,8 @@ var (
 	// A name of letters, digits, spaces, dots, hyphens and underscores: one that needs no quoting anywhere.
 	accountName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
 	serverName  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
+	// The owner and the name of a repo, as they stand in the path of its address.
+	ownerAndName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_][A-Za-z0-9._-]{0,99}$`)
 )
 
 // Account is whom a sign-in at a Git host belongs to, as the name and the address a commit carries.
@@ -114,13 +119,32 @@ func (h Host) Account(ctx context.Context, r command.Runner, repo string) (Accou
 	return Account{Name: name, Email: parts[0] + "+" + parts[1] + "@users.noreply." + server}, nil
 }
 
-// PullRequest is the command that opens a pull request for a branch of the repo in the given folder, with a
-// title and with the text of a file as its description. The program of the host prints the address of the pull
+// PullRequest is the command that opens a pull request for a branch of the repo of the given address, from its
+// clone in the given folder, with a title and with the text of a file as its description. The repo is named to
+// the program of the host, which otherwise picks one by itself. The program prints the address of the pull
 // request. The title is joined to its switch, so that no title is read as a switch of its own.
-func (h Host) PullRequest(dir, branch, title, descriptionFile string) command.Command {
+func (h Host) PullRequest(dir, repo, branch, title, descriptionFile string) (command.Command, error) {
+	named, err := repoName(repo)
+	if err != nil {
+		return command.Command{}, err
+	}
 	return command.Command{
 		Dir:  dir,
 		Name: h.program,
-		Args: []string{"pr", "create", "--head", branch, "--title=" + title, "--body-file", descriptionFile},
+		Args: []string{"pr", "create", "--repo", named, "--head", branch, "--title=" + title, "--body-file", descriptionFile},
+	}, nil
+}
+
+// repoName is the repo of an address as the program of the host names it: <server>/<owner>/<repo>.
+func repoName(repo string) (string, error) {
+	address, err := url.Parse(repo)
+	if err != nil {
+		return "", fmt.Errorf("%w: %q", ErrRepo, repo)
 	}
+	server := address.Hostname()
+	path := strings.TrimSuffix(strings.Trim(address.Path, "/"), ".git")
+	if !serverName.MatchString(server) || !ownerAndName.MatchString(path) {
+		return "", fmt.Errorf("%w: %q", ErrRepo, repo)
+	}
+	return server + "/" + path, nil
 }
