@@ -93,8 +93,8 @@ func Reason(text string) string {
 	return line
 }
 
-// Add starts a new run of an issue under the next number.
-func Add(s *store.Store, projectName, issueNumber string) (Run, error) {
+// Add starts a new run of an issue under the next number, at the given time.
+func Add(s *store.Store, projectName, issueNumber string, started time.Time) (Run, error) {
 	runs, err := List(s, projectName, issueNumber)
 	if err != nil {
 		return Run{}, err
@@ -103,7 +103,7 @@ func Add(s *store.Store, projectName, issueNumber string) (Run, error) {
 	if len(runs) > 0 {
 		next = runs[len(runs)-1].Number + 1
 	}
-	run := Run{Number: next, Started: time.Now().UTC().Truncate(time.Second)}
+	run := Run{Number: next, Started: started.UTC().Truncate(time.Second)}
 	return run, Save(s, projectName, issueNumber, run)
 }
 

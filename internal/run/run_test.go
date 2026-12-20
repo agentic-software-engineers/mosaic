@@ -192,12 +192,12 @@ func TestSaveTakesTheOutermostValuesThatAreAllowed(t *testing.T) {
 	}
 }
 
-func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
+func TestAddGivesRisingNumbersAndStartsAtTheGivenTime(t *testing.T) {
 	s := storetest.WithIssue(t)
-	before := time.Now().UTC().Truncate(time.Second)
+	at := time.Date(2026, 12, 10, 8, 15, 30, 500, time.FixedZone("CET", 3600))
 
-	first, err1 := run.Add(s, "shop", "001")
-	second, err2 := run.Add(s, "shop", "001")
+	first, err1 := run.Add(s, "shop", "001", at)
+	second, err2 := run.Add(s, "shop", "001", at)
 
 	if err1 != nil || err2 != nil {
 		t.Fatalf("Add = %v, %v", err1, err2)
@@ -205,8 +205,8 @@ func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
 	if first.Number != 1 || second.Number != 2 {
 		t.Errorf("Add = the runs %d and %d, want 1 and 2", first.Number, second.Number)
 	}
-	if first.Started.Before(before) || !first.Ended.IsZero() || first.Result != "" {
-		t.Errorf("Add = %+v, want a run that started now and is going", first)
+	if want := time.Date(2026, 12, 10, 7, 15, 30, 0, time.UTC); !first.Started.Equal(want) || first.Started.Location() != time.UTC || !first.Ended.IsZero() || first.Result != "" {
+		t.Errorf("Add = %+v, want a run that started at %v in UTC, to the second, and is going", first, want)
 	}
 	stored, err := run.Read(s, "shop", "001", 2)
 	if err != nil || !reflect.DeepEqual(stored, second) {
@@ -218,7 +218,7 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 	s := storetest.WithIssue(t)
 	save(t, s, 2, 9)
 
-	added, err := run.Add(s, "shop", "001")
+	added, err := run.Add(s, "shop", "001", time.Now())
 
 	if err != nil || added.Number != 10 {
 		t.Errorf("Add = the run %d, %v, want 10", added.Number, err)
@@ -229,7 +229,7 @@ func TestAddRefusesTheThousandthRun(t *testing.T) {
 	s := storetest.WithIssue(t)
 	save(t, s, 999)
 
-	_, err := run.Add(s, "shop", "001")
+	_, err := run.Add(s, "shop", "001", time.Now())
 
 	if !errors.Is(err, run.ErrNumber) {
 		t.Errorf("Add = %v, want %v", err, run.ErrNumber)
@@ -240,7 +240,7 @@ func TestAddNeedsAnIssueTheProjectHolds(t *testing.T) {
 	s := storetest.WithIssue(t)
 	root := s.Path()
 
-	_, err := run.Add(s, "shop", "007")
+	_, err := run.Add(s, "shop", "007", time.Now())
 
 	_, stat := os.Stat(filepath.Join(root, "projects", "shop", "issues", "007"))
 	if !errors.Is(err, issue.ErrNoIssue) || !os.IsNotExist(stat) {

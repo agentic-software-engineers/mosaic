@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
+	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
@@ -48,8 +49,8 @@ func TestCheckNamesTheStacksForOneThatIsMissing(t *testing.T) {
 
 func TestCheckRefusesANameThatCannotNameAFolder(t *testing.T) {
 	for _, name := range []string{"", "Plain", "../plain", "plain/Dockerfile", "-plain"} {
-		if err := stack.Check(name); !errors.Is(err, stack.ErrName) {
-			t.Errorf("name %q: Check = %v, want %v", name, err, stack.ErrName)
+		if err := stack.Check(name); !errors.Is(err, project.ErrStack) {
+			t.Errorf("name %q: Check = %v, want %v", name, err, project.ErrStack)
 		}
 	}
 }
@@ -57,7 +58,6 @@ func TestCheckRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestEveryErrorOfAStackHasItsKind(t *testing.T) {
 	kinds := map[error]error{
 		stack.ErrNoStack: fault.ErrInvalid,
-		stack.ErrName:    fault.ErrInvalid,
 	}
 	for err, kind := range kinds {
 		if !errors.Is(err, kind) {
@@ -205,7 +205,7 @@ func TestFilesNeedAStackMosaicBringsAlong(t *testing.T) {
 	_, missing := stack.Files("rust")
 	_, wrong := stack.Files("../plain")
 
-	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, stack.ErrName) {
-		t.Errorf("Files = %v for rust and %v for ../plain, want %v and %v", missing, wrong, stack.ErrNoStack, stack.ErrName)
+	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, project.ErrStack) {
+		t.Errorf("Files = %v for rust and %v for ../plain, want %v and %v", missing, wrong, stack.ErrNoStack, project.ErrStack)
 	}
 }

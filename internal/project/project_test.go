@@ -329,22 +329,20 @@ func TestAProjectTakesEveryKindOfHostThereIs(t *testing.T) {
 	}
 }
 
-func TestTheRulesOfAProjectCanBeAskedFromOutside(t *testing.T) {
+func TestCheckStackNameTakesWhatCanNameAFolder(t *testing.T) {
 	cases := []struct {
-		rule string
-		is   func(string) bool
-		text string
-		want bool
+		name string
+		want error
 	}{
-		{"stack name", project.IsStackName, "plain", true},
-		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 39), true},
-		{"stack name", project.IsStackName, "a" + strings.Repeat("b", 40), false},
-		{"stack name", project.IsStackName, "", false},
-		{"stack name", project.IsStackName, "../plain", false},
+		{"plain", nil},
+		{"a" + strings.Repeat("b", 39), nil},
+		{"a" + strings.Repeat("b", 40), project.ErrStack},
+		{"", project.ErrStack},
+		{"../plain", project.ErrStack},
 	}
 	for _, c := range cases {
-		if got := c.is(c.text); got != c.want {
-			t.Errorf("%q is a %s: %v, want %v", c.text, c.rule, got, c.want)
+		if err := project.CheckStackName(c.name); !errors.Is(err, c.want) {
+			t.Errorf("CheckStackName(%q) = %v, want %v", c.name, err, c.want)
 		}
 	}
 }

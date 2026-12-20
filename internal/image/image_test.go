@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
 	"github.com/agentic-software-engineers/mosaic/internal/image"
+	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 )
 
@@ -34,8 +35,8 @@ func TestNameNeedsAStackMosaicBringsAlong(t *testing.T) {
 	_, missing := image.Name("rust")
 	_, wrong := image.Name("--tag")
 
-	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, stack.ErrName) {
-		t.Errorf("Name = %v for rust and %v for --tag, want %v and %v", missing, wrong, stack.ErrNoStack, stack.ErrName)
+	if !errors.Is(missing, stack.ErrNoStack) || !errors.Is(wrong, project.ErrStack) {
+		t.Errorf("Name = %v for rust and %v for --tag, want %v and %v", missing, wrong, stack.ErrNoStack, project.ErrStack)
 	}
 }
 

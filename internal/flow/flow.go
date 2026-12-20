@@ -57,7 +57,7 @@ type Flow struct {
 	Runner command.Runner
 	// Out takes what the developer reads while the work goes on.
 	Out io.Writer
-	// Now is the time the log of a piece of work is named after.
+	// Now is the time of the work: the log is named after it, and the runs start and end by it.
 	Now func() time.Time
 	// Getenv reads a variable of the environment Mosaic runs in.
 	Getenv func(string) string
