@@ -35,7 +35,7 @@ import (
 )
 
 // ErrEmpty is the error for a repo without a commit: it has no state a branch could start from.
-var ErrEmpty = fault.Unavailable("the repo is empty: it needs a first commit before an issue can be built")
+var ErrEmpty = fault.Failed("the repo is empty: it needs a first commit before an issue can be built")
 
 // startTimeout is how many seconds the services of a folder get to start.
 const startTimeout = "120"
@@ -53,7 +53,7 @@ const (
 )
 
 // ErrCommit is the error for a state of the repo that is no commit.
-var ErrCommit = fault.Unavailable("Git did not name the commit the repo stands at")
+var ErrCommit = fault.Failed("Git did not name the commit the repo stands at")
 
 // commit is the name of a commit as Git prints it.
 var commit = regexp.MustCompile(`^[0-9a-f]{40,64}$`)

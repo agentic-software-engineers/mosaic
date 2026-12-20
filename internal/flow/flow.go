@@ -48,7 +48,7 @@ var ErrBuilt = fault.Exists("the issue is built already")
 var ErrKept = fault.Invalid("a built issue is not removed")
 
 // ErrAgentTime is the error for an agent that did not end in its time.
-var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
+var ErrAgentTime = fault.Failed("the agent did not end in its time")
 
 // Flow is what a piece of work is done with.
 type Flow struct {

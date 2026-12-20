@@ -61,12 +61,12 @@ func FlagError(cmd *cobra.Command, err error) error {
 	return usage(cmd, err.Error())
 }
 
-// The exit codes of the program: one for every kind of error, and 1 for every other failure, such as a program
-// that ended with an error.
+// The exit codes of the program: one for every kind of error. An error without a kind gives 1 as well.
 var exitCodes = []struct {
 	kind error
 	code int
 }{
+	{fault.ErrFailed, 1},
 	{fault.ErrInvalid, 2},
 	{fault.ErrNotExist, 3},
 	{fault.ErrExists, 4},

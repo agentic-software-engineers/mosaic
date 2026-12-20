@@ -6,6 +6,9 @@ import "errors"
 
 // The kinds of errors.
 var (
+	// ErrFailed is the kind of an error about a step that failed at something outside of Mosaic: a program that
+	// ended with an error, or an answer that is not what the step needs.
+	ErrFailed = errors.New("failed")
 	// ErrNotExist is the kind of an error about something Mosaic does not hold.
 	ErrNotExist = errors.New("does not exist")
 	// ErrInvalid is the kind of an error about a value that breaks a rule.
@@ -32,6 +35,11 @@ func (f *fault) Error() string {
 
 func (f *fault) Unwrap() error {
 	return f.kind
+}
+
+// Failed is a new error of the kind ErrFailed.
+func Failed(text string) error {
+	return &fault{text: text, kind: ErrFailed}
 }
 
 // NotExist is a new error of the kind ErrNotExist.

@@ -36,6 +36,14 @@ func TestExitNamesTheCommandAndItsCode(t *testing.T) {
 	}
 }
 
+func TestExitIsOfTheKindFailed(t *testing.T) {
+	err := fmt.Errorf("Clone the repo: %w", command.Exit{Command: "git clone", Code: 128})
+
+	if !errors.Is(err, fault.ErrFailed) {
+		t.Errorf("%q is not of the kind %q", err, fault.ErrFailed)
+	}
+}
+
 func TestCodeOfNoErrorIsZero(t *testing.T) {
 	if got := command.Code(nil); got != 0 {
 		t.Errorf("Code(nil) = %d, want 0", got)

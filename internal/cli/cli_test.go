@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
+	"github.com/agentic-software-engineers/mosaic/internal/command"
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
 )
 
@@ -140,7 +141,9 @@ func TestExitCodeIsTheCodeOfTheKindOfAnError(t *testing.T) {
 		want int
 	}{
 		{nil, 0},
-		{errors.New("a program ended with an error"), 1},
+		{errors.New("the disk is full"), 1},
+		{fault.Failed("the repo is empty"), 1},
+		{command.Exit{Command: "git clone", Code: 128}, 1},
 		{fault.Invalid("a value breaks a rule"), 2},
 		{cli.ErrUsage, 2},
 		{fault.NotExist("no such project"), 3},
@@ -150,7 +153,7 @@ func TestExitCodeIsTheCodeOfTheKindOfAnError(t *testing.T) {
 		{fault.Unavailable("Docker does not answer"), 7},
 		{cli.ErrNoCage, 7},
 		// The kind is found through what an error is wrapped in.
-		{fmt.Errorf("Clone the repo: %w", fault.Unavailable("the repo is empty")), 7},
+		{fmt.Errorf("Clone the repo: %w", fault.NotExist("no such branch")), 3},
 	}
 	for _, c := range cases {
 		if got := cli.ExitCode(c.err); got != c.want {
