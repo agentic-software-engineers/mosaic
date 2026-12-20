@@ -18,7 +18,7 @@ func New(app *cli.App) *cobra.Command {
 		Example: "  mosaic run shop 001",
 		Args:    cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now, Getenv: app.Getenv}
+			running := flow.Flow{Store: app.Store, Runner: app.Runner, Out: app.Out, Now: time.Now, Getenv: app.Getenv, AgentTime: flow.AgentTime}
 			return running.Run(cmd.Context(), args[0], args[1])
 		},
 	}

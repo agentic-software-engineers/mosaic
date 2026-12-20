@@ -11,11 +11,19 @@ import (
 	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
+	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
 // removalTime is how long the removal of a project folder gets when the work itself was stopped.
 const removalTime = 2 * time.Minute
+
+// AgentTime is how long the coding agent gets for one issue. The container of the agent lives longer than that
+// by itself, as the stack says: that is the net below, for a program that is gone before the time is up.
+const AgentTime = 60 * time.Minute
+
+// ErrAgentTime is the error for an agent that did not end in its time.
+var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
 
 // Flow is what a piece of work is done with.
 type Flow struct {
@@ -28,6 +36,8 @@ type Flow struct {
 	Now func() time.Time
 	// Getenv reads a variable of the environment Mosaic runs in.
 	Getenv func(string) string
+	// AgentTime is how long the coding agent gets for one issue.
+	AgentTime time.Duration
 }
 
 // step is one step of a piece of work.

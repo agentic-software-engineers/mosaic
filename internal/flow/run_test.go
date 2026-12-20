@@ -5,10 +5,13 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -22,6 +25,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
+	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
@@ -102,7 +106,8 @@ func newBench(t *testing.T) *bench {
 			Out:    out,
 			Now:    func() time.Time { return time.Date(2026, 12, 10, 8, 15, 30, 0, time.UTC) },
 			// The machine holds a sign-in of the agent, and no certificates of its own.
-			Getenv: func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] },
+			Getenv:    func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] },
+			AgentTime: time.Minute,
 		},
 		store: s, root: root, machine: machine, out: out,
 		work: filepath.Join(root, "work"), path: opened.Path, image: name, name: opened.Name,
@@ -316,6 +321,67 @@ func TestRunGivesTheAgentTheIssueAsItsTask(t *testing.T) {
 
 	if err != nil || !strings.Contains(task, "# Notes\n\nA page for notes.\n") || !strings.Contains(task, "Commit all your work") {
 		t.Errorf("Run = %v and the agent read %q, want the title and the description of the issue and the rules of a run", err, task)
+	}
+}
+
+func TestRunStopsAnAgentThatDoesNotEndInItsTimeAndSaysSo(t *testing.T) {
+	b := newBench(t)
+	b.flow.AgentTime = 10 * time.Millisecond
+	// An agent that works until it is stopped.
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(ctx context.Context, _ command.Command) error {
+		<-ctx.Done()
+		return ctx.Err()
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	want := "Let the agent work: the agent did not end in its time: it was stopped after 10ms"
+	if !errors.Is(err, flow.ErrAgentTime) || err.Error() != want {
+		t.Fatalf("Run = %v, want %q", err, want)
+	}
+	// The folder is taken away, the commits are not fetched, and the reason is written down.
+	last := b.machine.Calls[len(b.machine.Calls)-1]
+	record, _ := run.Read(b.store, "shop", "001", 1)
+	if !strings.HasSuffix(last, "down --volumes --remove-orphans") || !b.gone() || slices.Contains(b.machine.Calls, "git rev-parse --verify HEAD") ||
+		record.Result != run.ResultBroken || record.Reason != want {
+		t.Errorf("the last command was %q, the folder gone %v, the run %+v, want the removal last, no commit fetched and the run broken with the reason", last, b.gone(), record)
+	}
+}
+
+func TestRunHandsBackAStopOfTheRunItselfAsAStopWhileTheAgentWorks(t *testing.T) {
+	b := newBench(t)
+	ctx, stop := context.WithCancel(t.Context())
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(ctx context.Context, _ command.Command) error {
+		stop()
+		<-ctx.Done()
+		return ctx.Err()
+	})
+
+	err := b.flow.Run(ctx, "shop", "001")
+
+	if !errors.Is(err, context.Canceled) || errors.Is(err, flow.ErrAgentTime) {
+		t.Errorf("Run = %v, want the stop and no word about the time of the agent", err)
+	}
+}
+
+func TestTheContainerOfPlainLivesLongerThanTheAgentGets(t *testing.T) {
+	files, err := stack.Files("plain")
+	if err != nil {
+		t.Fatalf("Files = %v", err)
+	}
+	services, err := fs.ReadFile(files, "compose.yaml")
+	if err != nil {
+		t.Fatalf("the services give %v", err)
+	}
+
+	found := regexp.MustCompile(`command: \["sleep", "([0-9]+)"\]`).FindSubmatch(services)
+
+	if found == nil {
+		t.Fatalf("the services of plain name no time the container lives")
+	}
+	seconds, err := strconv.Atoi(string(found[1]))
+	if lives := time.Duration(seconds) * time.Second; err != nil || lives != 90*time.Minute || lives <= flow.AgentTime {
+		t.Errorf("the container lives %s, %v, and the agent gets %s, want 90 minutes for the container and less for the agent", lives, err, flow.AgentTime)
 	}
 }
 
