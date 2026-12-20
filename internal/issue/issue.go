@@ -230,6 +230,18 @@ func Description(s *store.Store, projectName, number string) (string, error) {
 	return string(text), err
 }
 
+// Remove deletes an issue of a project: its description, its documents and what is written down about its runs.
+func Remove(s *store.Store, projectName, number string) error {
+	if _, err := Read(s, projectName, number); err != nil {
+		return err
+	}
+	folder, err := Dir(s, projectName, number)
+	if err != nil {
+		return err
+	}
+	return os.RemoveAll(folder)
+}
+
 // DescriptionFile is the file that holds what the developer wrote about an issue.
 func DescriptionFile(s *store.Store, projectName, number string) (string, error) {
 	folder, err := Dir(s, projectName, number)

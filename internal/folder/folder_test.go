@@ -128,6 +128,40 @@ func TestCloneFetchesTheRepoWithTheTokenOfGh(t *testing.T) {
 	}
 }
 
+func TestCloneMakesACloneAnewThatAnEarlierTryLeft(t *testing.T) {
+	f, machine, _ := open(t)
+	left := filepath.Join(f.Repo(), "half-a-clone")
+	if err := os.MkdirAll(left, 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gone := false
+	machine.On("git -c credential.helper=", func(context.Context, command.Command) error {
+		_, err := os.Stat(f.Repo())
+		gone = os.IsNotExist(err)
+		return nil
+	})
+
+	err := f.Clone(t.Context())
+
+	if err != nil || !gone {
+		t.Errorf("Clone = %v and the old clone was gone before git ran: %v, want it removed first", err, gone)
+	}
+}
+
+func TestStopStopsTheContainersAndKeepsThem(t *testing.T) {
+	f, machine, root := open(t)
+
+	err := f.Stop(t.Context())
+
+	if err != nil {
+		t.Fatalf("Stop = %v", err)
+	}
+	// By the name of the folder alone, from the folder above: no file of the project is read for it.
+	if stop := only(t, machine, "docker compose --project-name "+f.Name+" stop"); stop.Dir != filepath.Join(root, "work") {
+		t.Errorf("docker ran in %q, want the folder above the project folder", stop.Dir)
+	}
+}
+
 func TestCloneHandsBackTheFailureOfGit(t *testing.T) {
 	f, machine, _ := open(t)
 	machine.On("git", commandtest.Fail(128))
@@ -305,7 +339,7 @@ func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
 	want := []string{
 		"git bundle create --quiet " + filepath.Join(f.Path, "stack", "in.bundle") + " feat/notes",
 		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
-		compose(f) + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
+		compose(f) + ` exec --no-TTY app sh -c find /workspace -mindepth 1 -delete && git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
 		t.Fatalf("HandIn = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))

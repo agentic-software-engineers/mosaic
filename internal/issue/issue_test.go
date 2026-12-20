@@ -203,6 +203,36 @@ func TestAddKeepsTheDescriptionAsWritten(t *testing.T) {
 	}
 }
 
+func TestRemoveDeletesAnIssueWithEverythingThatBelongsToIt(t *testing.T) {
+	s := storetest.WithShop(t)
+	first, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
+	second, _ := issue.Add(s, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes")
+	if err := issue.AddInput(s, "shop", first.Number, sketch(t, "sketch.txt")); err != nil {
+		t.Fatalf("AddInput = %v", err)
+	}
+
+	err := issue.Remove(s, "shop", first.Number)
+
+	folder, _ := issue.Dir(s, "shop", first.Number)
+	_, gone := os.Stat(folder)
+	left, list := issue.List(s, "shop")
+	if err != nil || !os.IsNotExist(gone) || list != nil || len(left) != 1 || left[0].Number != second.Number {
+		t.Errorf("Remove = %v, the folder gives %v and the issues are %+v, %v, want the folder gone and only the second issue left", err, gone, left, list)
+	}
+}
+
+func TestRemoveNeedsAnIssueTheProjectHolds(t *testing.T) {
+	s := storetest.WithShop(t)
+
+	missing := issue.Remove(s, "shop", "007")
+	number := issue.Remove(s, "shop", "../001")
+	name := issue.Remove(s, "../shop", "001")
+
+	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(number, issue.ErrNumber) || !errors.Is(name, project.ErrName) {
+		t.Errorf("Remove = %v, %v and %v, want %v, %v and %v", missing, number, name, issue.ErrNoIssue, issue.ErrNumber, project.ErrName)
+	}
+}
+
 func TestAddRefusesABranchOfAnotherForm(t *testing.T) {
 	s := storetest.WithShop(t)
 	root := s.Path()

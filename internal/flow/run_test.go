@@ -90,11 +90,9 @@ func (b *bench) compose() string {
 // commands are the commands of a run that goes well, with the image there and a repo that has a commit.
 func (b *bench) commands() []string {
 	compose := b.compose()
-	remove := "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
 	return []string{
 		"gh api --hostname example.com user --jq .id, .login, (.name // .login)",
 		"docker image inspect --format {{.Id}} " + b.image,
-		remove,
 		clone + " --quiet https://example.com/team/shop.git " + filepath.Join(b.path, "repo"),
 		"git rev-parse --verify --quiet HEAD",
 		"git rev-parse --verify --quiet refs/remotes/origin/feat/notes",
@@ -102,7 +100,7 @@ func (b *bench) commands() []string {
 		compose + " up --detach --wait --wait-timeout 120",
 		"git bundle create --quiet " + filepath.Join(b.path, "stack", "in.bundle") + " feat/notes",
 		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
-		compose + ` exec --no-TTY app sh -c git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
+		compose + ` exec --no-TTY app sh -c find /workspace -mindepth 1 -delete && git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
 		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 		"git rev-parse --verify HEAD",
@@ -110,8 +108,17 @@ func (b *bench) commands() []string {
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
 		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
 		"gh pr create --head feat/notes --title=Notes --body-file " + filepath.Join(b.root, "projects", "shop", "issues", "001", "issue.md"),
-		remove,
+		b.remove(),
 	}
+}
+
+// remove is the command that takes the containers of the project away, and stop the one that only stops them.
+func (b *bench) remove() string {
+	return "docker compose --project-name " + b.name + " down --volumes --remove-orphans"
+}
+
+func (b *bench) stop() string {
+	return "docker compose --project-name " + b.name + " stop"
 }
 
 // gone reports whether the work folder of the project is gone.
@@ -150,7 +157,6 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Ask the Git host whom the sign-in belongs to\n" +
 		"    The commits of the run are written for Shop Developer.\n" +
 		"Prepare the image of plain\n" +
-		"Remove what an earlier attempt left\n" +
 		"Clone the repo\n" +
 		"Take the branch feat/notes\n" +
 		"Start the services\n" +
@@ -213,8 +219,8 @@ func TestRunEndsAtARepoThatIsEmpty(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || !b.gone() || len(b.machine.Calls) != 6 {
-		t.Errorf("Run = %v after %d commands, the folder gone %v, want the empty repo named at the clone, nothing started and the folder gone", err, len(b.machine.Calls), b.gone())
+	if !errors.Is(err, folder.ErrEmpty) || !strings.HasPrefix(err.Error(), "Clone the repo: ") || len(b.machine.Calls) != 5 {
+		t.Errorf("Run = %v after %d commands, want the empty repo named at the clone and nothing started", err, len(b.machine.Calls))
 	}
 }
 
@@ -230,29 +236,29 @@ func TestRunMakesTheBranchTheRepoDoesNotHaveAndSaysSo(t *testing.T) {
 	}
 }
 
-func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
+func TestRunEndsAtTheStepThatFailsAndLeavesEverythingAsItIs(t *testing.T) {
 	cases := []struct {
 		name string
 		// fails is the start of the command that fails, step is the step the error names.
 		fails, step string
-		// ran is how many commands of a good run ran before the removal at the end.
+		// ran is how many commands of a good run ran before the run ended.
 		ran int
 	}{
-		{"the clone", clone, "Clone the repo", 4},
-		{"the look for a commit", head, "Clone the repo", 5},
-		{"the look for the branch", known, "Take the branch feat/notes", 6},
-		{"the switch to the branch", "git switch", "Take the branch feat/notes", 7},
-		{"the start of the services", "COMPOSE up", "Start the services", 8},
-		{"the packing of the code", "git bundle create", "Hand the code to the container", 9},
-		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 10},
-		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c git clone", "Hand the code to the container", 11},
-		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 12},
-		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
-		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 14},
-		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 15},
-		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 16},
-		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 17},
-		{"the pull request", "gh pr create", "Open the pull request", 18},
+		{"the clone", clone, "Clone the repo", 3},
+		{"the look for a commit", head, "Clone the repo", 4},
+		{"the look for the branch", known, "Take the branch feat/notes", 5},
+		{"the switch to the branch", "git switch", "Take the branch feat/notes", 6},
+		{"the start of the services", "COMPOSE up", "Start the services", 7},
+		{"the packing of the code", "git bundle create", "Hand the code to the container", 8},
+		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 9},
+		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c find", "Hand the code to the container", 10},
+		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 11},
+		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 12},
+		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 13},
+		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 14},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 15},
+		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 16},
+		{"the pull request", "gh pr create", "Open the pull request", 17},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -263,14 +269,114 @@ func TestRunEndsAtTheStepThatFailsAndTakesAwayWhatItMade(t *testing.T) {
 		if err == nil || !strings.HasPrefix(err.Error(), c.step+": ") || command.Code(err) != 42 {
 			t.Errorf("%s: Run = %v, want the step %q named with the exit code 42", c.name, err, c.step)
 		}
-		good := b.commands()
-		want := slices.Concat(good[:c.ran], good[len(good)-1:])
+		// Only the containers are stopped: nothing is taken away.
+		want := slices.Concat(b.commands()[:c.ran], []string{b.stop()})
 		if !reflect.DeepEqual(b.machine.Calls, want) {
 			t.Errorf("%s: the commands were\n%s\nwant\n%s", c.name, strings.Join(b.machine.Calls, "\n"), strings.Join(want, "\n"))
 		}
-		if !b.gone() || strings.Contains(b.out.String(), "✓") {
-			t.Errorf("%s: the folder gone %v, said\n%s\nwant the folder gone and no success said", c.name, b.gone(), b.out.String())
+		if b.gone() || !strings.HasSuffix(b.out.String(), "Stop the services\n") || strings.Contains(b.out.String(), "✓") {
+			t.Errorf("%s: the folder gone %v, said\n%s\nwant the folder still there, the stop said last and no success said", c.name, b.gone(), b.out.String())
 		}
+	}
+}
+
+func TestRunStopsNothingWhenItEndsBeforeItMadeAFolder(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(account, commandtest.Fail(4))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	if command.Code(err) != 4 || len(b.machine.Calls) != 1 || !b.gone() {
+		t.Errorf("Run = %v after the commands %q, the folder gone %v, want the exit code 4 of gh, no further command and no folder", err, b.machine.Calls, b.gone())
+	}
+}
+
+func TestANewRunOfAnIssueGoesOnAtTheStepThatFailed(t *testing.T) {
+	b := newBench(t)
+	push := "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath"
+	b.machine.On(push, commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the push to fail")
+	}
+	first := len(b.machine.Calls)
+	b.machine.On(push, nil)
+	b.out.Reset()
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	if err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+	// No clone, no handing in and no agent again: what every run takes, then the two steps that were left.
+	good := b.commands()
+	want := []string{good[0], good[1], good[6], good[10], good[15], good[16], b.remove()}
+	if got := b.machine.Calls[first:]; !reflect.DeepEqual(got, want) {
+		t.Errorf("the commands of the second run were\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	said := "    Going on where the last run of this issue stopped.\n" +
+		"Ask the Git host whom the sign-in belongs to\n" +
+		"    The commits of the run are written for Shop Developer.\n" +
+		"Prepare the image of plain\n" +
+		"Start the services\n" +
+		"Check the services\n" +
+		"Push the branch feat/notes\n" +
+		"Open the pull request\n" +
+		"    " + commandtest.PullRequest + "\n" +
+		"Remove the project folder\n" +
+		"✓ Issue 001 of shop is built: " + commandtest.PullRequest + "\n"
+	if !strings.HasSuffix(b.out.String(), said) {
+		t.Errorf("the second run said\n%s\nwant at its end\n%s", b.out.String(), said)
+	}
+	runs, _ := run.List(b.store, "shop", "001")
+	built, _ := issue.Read(b.store, "shop", "001")
+	if len(runs) != 2 || runs[0].Result != run.ResultBroken || runs[1].Result != run.ResultDone || built.State != issue.StateBuilt || !b.gone() {
+		t.Errorf("the runs are %+v, the issue %q, the folder gone %v, want a broken run, a done one, the issue built and the folder gone", runs, built.State, b.gone())
+	}
+}
+
+func TestTheAgentWorksAgainUntilItsCommitsAreFetched(t *testing.T) {
+	b := newBench(t)
+	// An agent that ends well and commits nothing: Git packs no bundle without a commit.
+	pack := b.compose() + " exec --no-TTY app git bundle"
+	b.machine.On(pack, commandtest.Fail(128))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the fetching of the commits to fail")
+	}
+	first := len(b.machine.Calls)
+	b.machine.On(pack, nil)
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	agent := b.compose() + " exec --no-TTY app claude"
+	started := slices.ContainsFunc(b.machine.Calls[first:], func(call string) bool { return strings.HasPrefix(call, agent) })
+	if err != nil || !started {
+		t.Errorf("Run = %v and the agent started again: %v, want the agent to work once more", err, started)
+	}
+}
+
+func TestRunRefusesAnIssueWhileAnotherOneOfTheProjectIsNotFinished(t *testing.T) {
+	b := newBench(t)
+	if _, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	b.machine.On("gh pr create", commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the pull request to fail")
+	}
+	commands := len(b.machine.Calls)
+	b.out.Reset()
+
+	err := b.flow.Run(t.Context(), "shop", "002")
+
+	want := "another issue of this project is not finished: run issue 001 again first"
+	if !errors.Is(err, flow.ErrUnfinished) || err.Error() != want {
+		t.Fatalf("Run = %v, want %q", err, want)
+	}
+	other, _ := issue.Read(b.store, "shop", "002")
+	runs, _ := run.List(b.store, "shop", "002")
+	if len(b.machine.Calls) != commands || b.out.Len() != 0 || other.State != issue.StateEntered || len(runs) != 0 || b.gone() {
+		t.Errorf("after the refusal there are %d commands more, Mosaic said %q, the issue 002 is %q with %d runs, the folder gone %v, want nothing done and the folder of 001 as it was",
+			len(b.machine.Calls)-commands, b.out.String(), other.State, len(runs), b.gone())
 	}
 }
 
@@ -305,12 +411,13 @@ func TestRunStopsAnAgentThatDoesNotEndInItsTimeAndSaysSo(t *testing.T) {
 	if !errors.Is(err, flow.ErrAgentTime) || err.Error() != want {
 		t.Fatalf("Run = %v, want %q", err, want)
 	}
-	// The folder is taken away, the commits are not fetched, and the reason is written down.
+	// The containers are stopped, so that the agent does not work on unseen. The commits are not fetched, and
+	// the reason is written down.
 	last := b.machine.Calls[len(b.machine.Calls)-1]
 	record, _ := run.Read(b.store, "shop", "001", 1)
-	if !strings.HasSuffix(last, "down --volumes --remove-orphans") || !b.gone() || slices.Contains(b.machine.Calls, "git rev-parse --verify HEAD") ||
+	if last != b.stop() || b.gone() || slices.Contains(b.machine.Calls, "git rev-parse --verify HEAD") ||
 		record.Result != run.ResultBroken || record.Reason != want {
-		t.Errorf("the last command was %q, the folder gone %v, the run %+v, want the removal last, no commit fetched and the run broken with the reason", last, b.gone(), record)
+		t.Errorf("the last command was %q, the folder gone %v, the run %+v, want the stop last, the folder kept, no commit fetched and the run broken with the reason", last, b.gone(), record)
 	}
 }
 
@@ -564,18 +671,16 @@ func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 	}
 }
 
-func TestRunRemovesTheFolderAlsoWhenItIsStopped(t *testing.T) {
+func TestRunStopsTheServicesAlsoWhenItIsStoppedItself(t *testing.T) {
 	b := newBench(t)
 	ctx, stop := context.WithCancel(t.Context())
 	alive := false
-	b.machine.On(down, func(ctx context.Context, c command.Command) error {
-		if c.Args[len(c.Args)-1] == "--remove-orphans" {
-			alive = ctx.Err() == nil
-		}
+	b.machine.On(b.stop(), func(ctx context.Context, _ command.Command) error {
+		alive = ctx.Err() == nil
 		return nil
 	})
-	// The developer stops Mosaic while the services start. Added last, so it answers before the rule above.
-	b.machine.On(b.compose(), func(ctx context.Context, _ command.Command) error {
+	// The developer stops Mosaic while the services start.
+	b.machine.On(b.compose()+" up", func(ctx context.Context, _ command.Command) error {
 		stop()
 		return ctx.Err()
 	})
@@ -585,27 +690,40 @@ func TestRunRemovesTheFolderAlsoWhenItIsStopped(t *testing.T) {
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("Run = %v, want the stop handed back", err)
 	}
-	if last := b.machine.Calls[len(b.machine.Calls)-1]; !strings.HasSuffix(last, "down --volumes --remove-orphans") || !alive {
-		t.Errorf("the last command was %q, in time left: %v, want the removal with time of its own", last, alive)
+	if last := b.machine.Calls[len(b.machine.Calls)-1]; last != b.stop() || !alive || b.gone() {
+		t.Errorf("the last command was %q, in time left: %v, the folder gone %v, want the services stopped with time of its own and the folder kept", last, alive, b.gone())
 	}
 }
 
-func TestRunFailsWhenTheFolderCouldNotBeRemoved(t *testing.T) {
+func TestRunSaysBothWhenTheServicesCannotBeStoppedAfterAFailure(t *testing.T) {
 	b := newBench(t)
-	removals := 0
-	b.machine.On("docker compose --project-name "+b.name+" down", func(ctx context.Context, c command.Command) error {
-		removals++
-		// The removal before the clone goes well, the one at the end does not.
-		if removals == 2 {
-			return commandtest.Fail(1)(ctx, c)
-		}
-		return nil
-	})
+	b.machine.On(clone, commandtest.Fail(128))
+	b.machine.On(b.stop(), commandtest.Fail(1))
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	if err == nil || !strings.Contains(err.Error(), "Clone the repo: ") || !strings.Contains(err.Error(), "Stop the services: ") {
+		t.Errorf("Run = %v, want the failed clone and the failed stop both named", err)
+	}
+}
+
+func TestRunFailsWhenTheFolderCouldNotBeRemovedAndRemovesItAtTheNextRun(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(b.remove(), commandtest.Fail(1))
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Remove the project folder: ") || strings.Contains(b.out.String(), "✓") {
-		t.Errorf("Run = %v and said\n%s\nwant the removal named and no success said", err, b.out.String())
+		t.Fatalf("Run = %v and said\n%s\nwant the removal named and no success said", err, b.out.String())
+	}
+	b.machine.On(b.remove(), nil)
+
+	// Every step is done: the next run only removes the folder, and the issue is built.
+	again := b.flow.Run(t.Context(), "shop", "001")
+
+	built, _ := issue.Read(b.store, "shop", "001")
+	if again != nil || !b.gone() || built.State != issue.StateBuilt || built.PullRequest != commandtest.PullRequest {
+		t.Errorf("the next run = %v, the folder gone %v, the issue %+v, want the folder gone and the issue built with its pull request", again, b.gone(), built)
 	}
 }
 
@@ -672,5 +790,116 @@ func TestRunGivesTheProjectFreeAgainAfterAFailure(t *testing.T) {
 	}
 	if err := unlock(); err != nil {
 		t.Errorf("unlock = %v", err)
+	}
+}
+
+func TestRemoveTakesAwayWhatARunOfTheIssueLeftAndDeletesTheIssue(t *testing.T) {
+	b := newBench(t)
+	b.machine.On("gh pr create", commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the pull request to fail")
+	}
+	commands := len(b.machine.Calls)
+	b.out.Reset()
+
+	err := b.flow.Remove(t.Context(), "shop", "001")
+
+	if want := "Remove the project folder\n✓ Issue 001 of shop is removed\n"; err != nil || b.out.String() != want {
+		t.Fatalf("Remove = %v and said %q, want %q", err, b.out.String(), want)
+	}
+	if got := b.machine.Calls[commands:]; !reflect.DeepEqual(got, []string{b.remove()}) {
+		t.Errorf("the commands were %q, want only the removal of the containers", got)
+	}
+	_, held := issue.Read(b.store, "shop", "001")
+	if !errors.Is(held, issue.ErrNoIssue) || !b.gone() {
+		t.Errorf("the issue gives %v, the folder gone %v, want the issue deleted and the folder gone", held, b.gone())
+	}
+}
+
+func TestAfterARemovalTheNextIssueOfTheProjectRuns(t *testing.T) {
+	b := newBench(t)
+	if _, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	b.machine.On("gh pr create", commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the pull request to fail")
+	}
+	if err := b.flow.Remove(t.Context(), "shop", "001"); err != nil {
+		t.Fatalf("Remove = %v", err)
+	}
+	b.machine.On("gh pr create", commandtest.Print(commandtest.PullRequest+"\n"))
+
+	err := b.flow.Run(t.Context(), "shop", "002")
+
+	if built, _ := issue.Read(b.store, "shop", "002"); err != nil || built.State != issue.StateBuilt {
+		t.Errorf("Run = %v and the issue 002 is %q, want it built", err, built.State)
+	}
+}
+
+func TestRemoveDeletesAnIssueNoRunLeftAnythingOf(t *testing.T) {
+	b := newBench(t)
+
+	err := b.flow.Remove(t.Context(), "shop", "001")
+
+	_, held := issue.Read(b.store, "shop", "001")
+	if want := "✓ Issue 001 of shop is removed\n"; err != nil || b.out.String() != want || len(b.machine.Calls) != 0 || !errors.Is(held, issue.ErrNoIssue) {
+		t.Errorf("Remove = %v, said %q after the commands %q, the issue gives %v, want %q, no command and the issue deleted", err, b.out.String(), b.machine.Calls, held, want)
+	}
+}
+
+func TestRemoveLeavesTheFolderOfAnotherIssueAlone(t *testing.T) {
+	b := newBench(t)
+	if _, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	b.machine.On("gh pr create", commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the pull request to fail")
+	}
+	commands := len(b.machine.Calls)
+
+	err := b.flow.Remove(t.Context(), "shop", "002")
+
+	_, held := issue.Read(b.store, "shop", "002")
+	if err != nil || len(b.machine.Calls) != commands || b.gone() || !errors.Is(held, issue.ErrNoIssue) {
+		t.Errorf("Remove = %v after %d commands more, the folder gone %v, the issue gives %v, want the issue 002 deleted and the folder of 001 untouched",
+			err, len(b.machine.Calls)-commands, b.gone(), held)
+	}
+}
+
+func TestRemoveRefusesAnIssueThatIsBuilt(t *testing.T) {
+	b := newBench(t)
+	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
+		t.Fatalf("Run = %v", err)
+	}
+
+	err := b.flow.Remove(t.Context(), "shop", "001")
+
+	want := "a built issue is not removed: 001 has the pull request " + commandtest.PullRequest
+	if _, held := issue.Read(b.store, "shop", "001"); !errors.Is(err, flow.ErrKept) || err.Error() != want || held != nil {
+		t.Errorf("Remove = %v and the issue gives %v, want %q and the issue kept", err, held, want)
+	}
+}
+
+func TestRemoveRefusesWhatMosaicDoesNotHoldAndAProjectThatIsBeingWorkedOn(t *testing.T) {
+	b := newBench(t)
+
+	if err := b.flow.Remove(t.Context(), "blog", "001"); !errors.Is(err, project.ErrNoProject) {
+		t.Errorf("Remove = %v for a project Mosaic does not hold, want %v", err, project.ErrNoProject)
+	}
+	if err := b.flow.Remove(t.Context(), "shop", "007"); !errors.Is(err, issue.ErrNoIssue) {
+		t.Errorf("Remove = %v for an issue the project does not hold, want %v", err, issue.ErrNoIssue)
+	}
+	unlock, err := run.Lock(b.store, "shop")
+	if err != nil {
+		t.Fatalf("Lock = %v", err)
+	}
+	busy := b.flow.Remove(t.Context(), "shop", "001")
+	if err := unlock(); err != nil {
+		t.Fatalf("unlock = %v", err)
+	}
+	if _, held := issue.Read(b.store, "shop", "001"); !errors.Is(busy, run.ErrBusy) || held != nil {
+		t.Errorf("Remove = %v while the project is taken and the issue gives %v, want %v and the issue kept", busy, held, run.ErrBusy)
 	}
 }

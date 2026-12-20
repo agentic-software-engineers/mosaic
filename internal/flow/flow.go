@@ -1,13 +1,17 @@
-// Package flow puts the steps of the other blocks into the order of one piece of work, says what it does while it
-// does it, and takes away what it made when a step fails.
+// Package flow puts the steps of the other blocks into the order of a run and says what it does while it does it.
+// A run that goes through takes away what it made. A run that fails leaves everything as it is, and the next run
+// of the same issue goes on at the step that failed.
 package flow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/agentic-software-engineers/mosaic/internal/command"
@@ -15,8 +19,16 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
-// removalTime is how long the removal of a project folder gets when the work itself was stopped.
-const removalTime = 2 * time.Minute
+// closingTime is how long the stopping of the containers or the removal of the project folder gets, also when the
+// run itself was stopped.
+const closingTime = 2 * time.Minute
+
+// progressFile is the file in a project folder that says which issue the folder belongs to and which steps are
+// done for it.
+const progressFile = "progress.json"
+
+// ErrUnfinished is the error for a run of an issue while another issue of the project is not finished.
+var ErrUnfinished = fault.Busy("another issue of this project is not finished")
 
 // AgentTime is how long the coding agent gets for one issue.
 const AgentTime = 60 * time.Minute
@@ -31,6 +43,9 @@ const cageTrust = "NODE_EXTRA_CA_CERTS"
 
 // ErrBuilt is the error for a run of an issue that has its result already.
 var ErrBuilt = fault.Exists("the issue is built already")
+
+// ErrKept is the error for the removal of an issue that is built.
+var ErrKept = fault.Invalid("a built issue is not removed")
 
 // ErrAgentTime is the error for an agent that did not end in its time.
 var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
@@ -50,20 +65,70 @@ type Flow struct {
 	AgentTime time.Duration
 }
 
-// step is one step of a piece of work.
+// step is one step of a run.
 type step struct {
 	name string
 	do   func(context.Context) error
+	// until names the step that makes this one unnecessary once it is done: a later run of the issue leaves this
+	// step out. Most steps name themselves. A step that names none is taken by every run: it costs little, and
+	// the steps behind it rely on it.
+	until string
 }
 
-// walk takes the steps one after the other and ends at the first that fails. The error names the step.
-func (f Flow) walk(ctx context.Context, steps ...step) error {
+// once is a step that a later run of the issue leaves out when it is done.
+func once(name string, do func(context.Context) error) step {
+	return step{name: name, do: do, until: name}
+}
+
+// progress is what a run writes into the project folder about itself: the issue the folder belongs to and the
+// steps that are done for it. A run that fails leaves the folder as it is, and the next run of the issue goes on
+// behind the steps that are done.
+type progress struct {
+	Issue string   `json:"issue"`
+	Done  []string `json:"done"`
+	// file is where the progress is kept. It is not written while the folder does not exist.
+	file string
+}
+
+// readProgress reads the progress a run left in a project folder. A folder that does not exist has none.
+func readProgress(file, issueNumber string) (p progress, found bool, err error) {
+	err = store.ReadJSON(file, &p)
+	if errors.Is(err, fs.ErrNotExist) {
+		return progress{Issue: issueNumber, file: file}, false, nil
+	}
+	p.file = file
+	return p, err == nil, err
+}
+
+// done writes down that a step is done.
+func (p *progress) done(name string) error {
+	p.Done = append(p.Done, name)
+	// The first step that is written down is the clone, which makes the folder. Before it there is nothing to
+	// go on with, and nothing is written.
+	if _, err := os.Stat(filepath.Dir(p.file)); errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	return store.WriteJSON(p.file, p)
+}
+
+// walk takes the steps one after the other and ends at the first that fails. The error names the step. A step
+// that is done for the issue is left out, and a step that is done once is written down.
+func (f Flow) walk(ctx context.Context, p *progress, steps ...step) error {
 	for _, s := range steps {
+		if s.until != "" && slices.Contains(p.Done, s.until) {
+			continue
+		}
 		if err := f.say("%s", s.name); err != nil {
 			return err
 		}
 		if err := s.do(ctx); err != nil {
 			return fmt.Errorf("%s: %w", s.name, err)
+		}
+		if s.until != s.name {
+			continue
+		}
+		if err := p.done(s.name); err != nil {
+			return err
 		}
 	}
 	return nil

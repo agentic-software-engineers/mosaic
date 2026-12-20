@@ -108,10 +108,13 @@ func (f Folder) Repo() string {
 }
 
 // Clone fetches the code of the project into the folder. A repo without a commit is refused: it has no state a
-// branch could start from.
+// branch could start from. A clone that an earlier try left half done is made anew.
 func (f Folder) Clone(ctx context.Context) error {
 	clone, err := f.Host.Git(f.Path, "clone", "--quiet").WithValues(f.Project.Repo, f.Repo())
 	if err != nil {
+		return err
+	}
+	if err := os.RemoveAll(f.Repo()); err != nil {
 		return err
 	}
 	if err := os.MkdirAll(f.Path, 0o750); err != nil {
@@ -180,7 +183,7 @@ func (f Folder) writeStack(author host.Account, lifetime time.Duration) error {
 
 // HandIn brings the code into the app container, on the branch of the issue. Git packs the branch into a bundle,
 // the bundle goes into the container, and Git in the container clones from it into /workspace: so the code there
-// belongs to the user of the container.
+// belongs to the user of the container. What an earlier try left in /workspace is emptied first.
 func (f Folder) HandIn(ctx context.Context, branch string) error {
 	if err := issue.CheckBranch(branch); err != nil {
 		return err
@@ -194,7 +197,7 @@ func (f Folder) HandIn(ctx context.Context, branch string) error {
 		return err
 	}
 	// The bundle is deleted once it is cloned: it lies in the memory of the container.
-	clone := `git clone --quiet --branch "$1" ` + inside + ` /workspace && rm ` + inside
+	clone := `find /workspace -mindepth 1 -delete && git clone --quiet --branch "$1" ` + inside + ` /workspace && rm ` + inside
 	return f.Runner.Run(ctx, f.exec(nil, "sh", "-c", clone, "sh", branch))
 }
 
@@ -333,6 +336,13 @@ func (f Folder) OpenPullRequest(ctx context.Context, branch, title, descriptionF
 // Check runs the check of the stack in the app container: it says whether the environment is ready for work.
 func (f Folder) Check(ctx context.Context) error {
 	return f.Runner.Run(ctx, f.exec(nil, "mosaic", "check"))
+}
+
+// Stop stops the containers of the folder and keeps them, with their data: whatever ran in them ends, and a
+// later start goes on with what they hold.
+func (f Folder) Stop(ctx context.Context) error {
+	stop := command.Command{Dir: filepath.Dir(f.Path), Name: "docker", Args: []string{"compose", "--project-name", f.Name, "stop"}}
+	return f.Runner.Run(ctx, stop)
 }
 
 // Remove stops the containers of the folder, drops their data and deletes the folder. It finds the containers by
