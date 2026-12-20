@@ -712,7 +712,7 @@ func TestRunStartsNothingWhenTheImageCannotBeBuilt(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	if err == nil || !strings.HasPrefix(err.Error(), "Prepare the image of plain: docker build ") || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
+	if err == nil || err.Error() != "Prepare the image of plain: docker ended with exit code 1" || command.Code(err) != 1 || len(b.machine.Calls) != 3 {
 		t.Errorf("Run = %v after %d commands, want the failed build named after 3 commands: no folder was made, so none is removed", err, len(b.machine.Calls))
 	}
 }

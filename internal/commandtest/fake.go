@@ -65,7 +65,7 @@ func Print(text string) Answer {
 // Fail is the answer of a command that ends with the given exit code.
 func Fail(code int) Answer {
 	return func(_ context.Context, c command.Command) error {
-		return command.Exit{Command: c.String(), Code: code}
+		return command.Exit{Program: c.Name, Code: code}
 	}
 }
 

@@ -54,7 +54,8 @@ type Runner interface {
 
 // Exit is the error of a program that ended with an exit code other than 0.
 type Exit struct {
-	Command string
+	// Program is the name of the program. The whole command stands in the log.
+	Program string
 	Code    int
 	// Said holds the last lines the program printed, where a Runner kept them. They are shown to the developer:
 	// Mosaic never decides by them.
@@ -62,7 +63,7 @@ type Exit struct {
 }
 
 func (e Exit) Error() string {
-	return fmt.Sprintf("%s ended with exit code %d", e.Command, e.Code)
+	return fmt.Sprintf("%s ended with exit code %d", e.Program, e.Code)
 }
 
 // Unwrap gives the kind of the error: a program that ended with an error is a step that failed.

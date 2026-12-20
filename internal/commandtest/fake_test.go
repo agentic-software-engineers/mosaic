@@ -69,7 +69,7 @@ func TestPrintWritesThroughTheCommandAndFailEndsWithACode(t *testing.T) {
 	if withWriter != nil || withoutWriter != nil || out.String() != "https://example.com/team/shop/pull/7\n" {
 		t.Errorf("Run = %v and %v with %q, want the text at the writer and no error without one", withWriter, withoutWriter, out.String())
 	}
-	if exit, ok := errors.AsType[command.Exit](failed); !ok || exit.Code != 3 || exit.Command != "bash build.sh" {
+	if exit, ok := errors.AsType[command.Exit](failed); !ok || exit.Code != 3 || exit.Program != "bash" {
 		t.Errorf("Fail = %v, want an exit of bash build.sh with the code 3", failed)
 	}
 }

@@ -29,15 +29,15 @@ func TestCommandWithoutArgumentsIsItsName(t *testing.T) {
 }
 
 func TestExitNamesTheCommandAndItsCode(t *testing.T) {
-	err := command.Exit{Command: "docker compose up -d", Code: 1}
+	err := command.Exit{Program: "docker", Code: 1}
 
-	if got, want := err.Error(), "docker compose up -d ended with exit code 1"; got != want {
+	if got, want := err.Error(), "docker ended with exit code 1"; got != want {
 		t.Errorf("Error() = %q, want %q", got, want)
 	}
 }
 
 func TestExitIsOfTheKindFailed(t *testing.T) {
-	err := fmt.Errorf("Clone the repo: %w", command.Exit{Command: "git clone", Code: 128})
+	err := fmt.Errorf("Clone the repo: %w", command.Exit{Program: "git", Code: 128})
 
 	if !errors.Is(err, fault.ErrFailed) {
 		t.Errorf("%q is not of the kind %q", err, fault.ErrFailed)
@@ -51,7 +51,7 @@ func TestCodeOfNoErrorIsZero(t *testing.T) {
 }
 
 func TestCodeOfAnExitIsItsCode(t *testing.T) {
-	err := command.Exit{Command: "bash build.sh", Code: 3}
+	err := command.Exit{Program: "bash", Code: 3}
 
 	if got := command.Code(err); got != 3 {
 		t.Errorf("Code(%v) = %d, want 3", err, got)
@@ -59,7 +59,7 @@ func TestCodeOfAnExitIsItsCode(t *testing.T) {
 }
 
 func TestCodeLooksIntoAWrappedError(t *testing.T) {
-	err := fmt.Errorf("build failed: %w", command.Exit{Command: "bash build.sh", Code: 3})
+	err := fmt.Errorf("build failed: %w", command.Exit{Program: "bash", Code: 3})
 
 	if got := command.Code(err); got != 3 {
 		t.Errorf("Code(%v) = %d, want 3", err, got)
@@ -96,7 +96,7 @@ func TestOutputReturnsWhatTheProgramPrinted(t *testing.T) {
 }
 
 func TestOutputReturnsTheErrorOfTheProgram(t *testing.T) {
-	failed := command.Exit{Command: "gh", Code: 1}
+	failed := command.Exit{Program: "gh", Code: 1}
 	r := printer{text: "partial\n", err: failed}
 
 	got, err := command.Output(t.Context(), r, command.Command{Name: "gh"})
@@ -115,8 +115,8 @@ func TestAsksReadsTheExitCodeAsYesOrNo(t *testing.T) {
 		failed error
 	}{
 		{"the exit code 0", nil, true, nil},
-		{"the exit code 1", command.Exit{Command: "git", Code: 1}, false, nil},
-		{"another exit code", command.Exit{Command: "git", Code: 128}, false, command.Exit{Command: "git", Code: 128}},
+		{"the exit code 1", command.Exit{Program: "git", Code: 1}, false, nil},
+		{"another exit code", command.Exit{Program: "git", Code: 128}, false, command.Exit{Program: "git", Code: 128}},
 		{"a program that did not run", broken, false, broken},
 	}
 	for _, c := range cases {
