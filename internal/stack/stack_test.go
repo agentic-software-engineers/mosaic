@@ -37,10 +37,10 @@ func TestAProjectTakesTheNameOfEveryStack(t *testing.T) {
 	}
 }
 
-func TestCheckNamesAStackThatIsMissing(t *testing.T) {
+func TestCheckNamesTheStacksForOneThatIsMissing(t *testing.T) {
 	err := stack.Check("rust")
 
-	want := "no such stack: rust (the stacks are " + strings.Join(stack.Names(), ", ") + ")"
+	want := "the stack of a project is one of: " + strings.Join(stack.Names(), ", ")
 	if !errors.Is(err, stack.ErrNoStack) || err.Error() != want {
 		t.Errorf("Check = %v, want %q", err, want)
 	}
@@ -56,7 +56,7 @@ func TestCheckRefusesANameThatCannotNameAFolder(t *testing.T) {
 
 func TestEveryErrorOfAStackHasItsKind(t *testing.T) {
 	kinds := map[error]error{
-		stack.ErrNoStack: fault.ErrNotExist,
+		stack.ErrNoStack: fault.ErrInvalid,
 		stack.ErrName:    fault.ErrInvalid,
 	}
 	for err, kind := range kinds {
@@ -64,8 +64,8 @@ func TestEveryErrorOfAStackHasItsKind(t *testing.T) {
 			t.Errorf("%q is not of the kind %q", err, kind)
 		}
 	}
-	if err := stack.Check("rust"); !errors.Is(err, fault.ErrNotExist) {
-		t.Errorf("Check of a missing stack = %v, want an error of the kind %q", err, fault.ErrNotExist)
+	if err := stack.Check("rust"); !errors.Is(err, fault.ErrInvalid) {
+		t.Errorf("Check of a missing stack = %v, want an error of the kind %q", err, fault.ErrInvalid)
 	}
 }
 
