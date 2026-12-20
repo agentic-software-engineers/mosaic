@@ -22,6 +22,10 @@ const removalTime = 2 * time.Minute
 // by itself, as the stack says: that is the net below, for a program that is gone before the time is up.
 const AgentTime = 60 * time.Minute
 
+// cageTrust names the variable in which a cage of o3s names its file of certificates. The proxy of the cage reads
+// the encrypted connections, so the agent in the container needs the same file to reach its model.
+const cageTrust = "NODE_EXTRA_CA_CERTS"
+
 // ErrAgentTime is the error for an agent that did not end in its time.
 var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
 

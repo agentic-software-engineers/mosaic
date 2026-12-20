@@ -60,6 +60,14 @@ func TestCommandStartsClaudeCodeWithoutQuestionsWithItsSettingsAndWithEveryStepP
 	}
 }
 
+func TestTrustNamesTheVariableClaudeCodeReadsCertificatesFrom(t *testing.T) {
+	a, _ := agent.Of("claude")
+
+	if got := a.Trust(); got != "NODE_EXTRA_CA_CERTS" {
+		t.Errorf("Trust = %q, want the variable of a program on Node", got)
+	}
+}
+
 func TestCheckSignInTakesEitherVariableThatHoldsSomething(t *testing.T) {
 	a, _ := agent.Of("claude")
 	cases := map[string]map[string]string{

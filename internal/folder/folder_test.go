@@ -445,21 +445,34 @@ func TestWorkHandsTheCertificatesOfTheMachineToTheAgent(t *testing.T) {
 	received := receiving(machine)
 	trust := filepath.Join(file(t, "machine.crt", "the certificates"), "machine.crt")
 
-	err := f.Work(t.Context(), folder.Work{Command: []string{"claude", "--print"}, Task: "Build the issue.", Trust: trust})
+	// The variable is the one the agent names: the folder knows no name of its own.
+	err := f.Work(t.Context(), folder.Work{Command: []string{"agent", "--print"}, Task: "Build the issue.", Trust: trust, TrustVariable: "SSL_CERT_FILE"})
 
 	want := []string{
 		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/ca.crt`,
-		compose(f) + " exec --no-TTY --env NODE_EXTRA_CA_CERTS=/tmp/mosaic/ca.crt app claude --print",
+		compose(f) + " exec --no-TTY --env SSL_CERT_FILE=/tmp/mosaic/ca.crt app agent --print",
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"the certificates", "Build the issue."}) {
 		t.Errorf("Work = %v after the commands %q with the inputs %q, want %q with the certificates and the task", err, machine.Calls, *received, want)
 	}
 }
 
+func TestWorkHandsNoCertificatesToAnAgentThatNamesNoVariableForThem(t *testing.T) {
+	f, machine, _ := open(t)
+	trust := filepath.Join(file(t, "machine.crt", "the certificates"), "machine.crt")
+
+	err := f.Work(t.Context(), folder.Work{Command: []string{"agent"}, Task: "x", Trust: trust})
+
+	if err != nil {
+		t.Fatalf("Work = %v", err)
+	}
+	only(t, machine, compose(f)+" exec --no-TTY app agent")
+}
+
 func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t *testing.T) {
 	f, machine, _ := open(t)
 
-	missing := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x", Trust: filepath.Join(t.TempDir(), "missing.crt")})
+	missing := f.Work(t.Context(), folder.Work{Command: []string{"claude"}, Task: "x", Trust: filepath.Join(t.TempDir(), "missing.crt"), TrustVariable: "NODE_EXTRA_CA_CERTS"})
 
 	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 0 {
 		t.Errorf("Work = %v after the commands %q, want the missing file named and no agent started", missing, machine.Calls)

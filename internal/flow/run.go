@@ -241,9 +241,10 @@ func (f Flow) open(opened folder.Folder, work *job) []step {
 			timed, cancel := context.WithTimeout(ctx, f.AgentTime)
 			defer cancel()
 			err := opened.Work(timed, folder.Work{
-				Command: work.agent.Command(),
-				Task:    agent.Task(built.Title, work.description, folder.Documents, work.documents),
-				Trust:   f.Getenv(folder.TrustVariable),
+				Command:       work.agent.Command(),
+				Task:          agent.Task(built.Title, work.description, folder.Documents, work.documents),
+				Trust:         f.Getenv(cageTrust),
+				TrustVariable: work.agent.Trust(),
 			})
 			if errors.Is(timed.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 				return fmt.Errorf("%w: it was stopped after %s", ErrAgentTime, span(f.AgentTime))

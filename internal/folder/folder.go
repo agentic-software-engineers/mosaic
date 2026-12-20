@@ -68,12 +68,7 @@ const Documents = handed + "/input"
 // noHooks keeps Git from running a hook of the repo.
 const noHooks = "core.hooksPath=/dev/null"
 
-// TrustVariable names the variable that holds a file of certificates a program trusts on top of its own. A cage of
-// o3s sets it: its proxy reads the encrypted connections, and the agent in the container needs the same file to
-// reach its model.
-const TrustVariable = "NODE_EXTRA_CA_CERTS"
-
-// trustFile is the name of that file in the app container.
+// trustFile is the name in the app container of the file of certificates the agent is to trust as well.
 const trustFile = "ca.crt"
 
 // Folder is the project folder of one piece of work.
@@ -220,18 +215,20 @@ type Work struct {
 	Task string
 	// Trust is a file of certificates on the machine that the agent is to trust as well. Empty means none.
 	Trust string
+	// TrustVariable names the variable from which the program of the agent reads that file.
+	TrustVariable string
 }
 
 // Work lets the coding agent work in the app container until it ends. What the agent prints is its report: the
 // exit code alone says whether it ended well.
 func (f Folder) Work(ctx context.Context, w Work) error {
 	var env []string
-	if w.Trust != "" {
+	if w.Trust != "" && w.TrustVariable != "" {
 		inside := handed + "/" + trustFile
 		if err := f.put(ctx, inside, w.Trust); err != nil {
 			return err
 		}
-		env = []string{TrustVariable + "=" + inside}
+		env = []string{w.TrustVariable + "=" + inside}
 	}
 	start := f.exec(env, w.Command...)
 	start.In = strings.NewReader(w.Task)
