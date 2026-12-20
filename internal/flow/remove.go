@@ -16,8 +16,8 @@ import (
 )
 
 // Remove gives an issue up: it takes away what a run of the issue left on the machine, the folder and the
-// containers, and deletes the issue. The project is then free for its other issues. An issue that is built stays:
-// it has its result. What lies at the Git host, a branch or a pull request, is not touched.
+// containers, and deletes the issue. It refuses an issue that is built. What lies at the Git host, a branch or a
+// pull request, is not touched.
 func (f Flow) Remove(ctx context.Context, projectName, issueNumber string) (err error) {
 	p, err := project.Read(f.Store, projectName)
 	if err != nil {
@@ -48,7 +48,7 @@ func (f Flow) Remove(ctx context.Context, projectName, issueNumber string) (err 
 	if err != nil {
 		return err
 	}
-	// The folder is taken away only when it belongs to this issue: the one of another issue stays for its run.
+	// The folder is taken away only when it belongs to this issue.
 	if found && left.Issue == given.Number {
 		// The log is not kept, only the last lines of a program that fails.
 		opened, err := folder.Open(f.Store, p, stackImage, command.Logged(f.Runner, io.Discard))

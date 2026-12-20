@@ -10,7 +10,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/cli/stack"
 )
 
-// version is the version of this build. A release sets it, a build from the source has none.
+// version is the version of this build. A release sets it; a build from the source says dev.
 var version = "dev"
 
 // newRoot is the command mosaic with all its groups and commands.
@@ -18,7 +18,7 @@ func newRoot(app *cli.App) *cobra.Command {
 	root := cli.Group("mosaic", "Build the issues of your projects, from the issue to the pull request")
 	root.Long = root.Short + "\n\n" + cli.ExitCodes
 	root.Version = version
-	// An error is printed once, where the program ends, and without the help text behind it.
+	// execute prints the error, without the usage text.
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 	root.SetOut(app.Out)

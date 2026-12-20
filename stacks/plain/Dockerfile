@@ -17,9 +17,9 @@ RUN adduser -D -u 1000 agent \
 USER agent
 ENV PATH=/home/agent/.local/bin:$PATH
 
-# Claude Code in one fixed version, where its installer puts it. The installer is loaded first and run then, so
-# that a download that fails ends the build, and the last command proves that the agent is there: an image
-# without it is never built. The line above the version tells Renovate where new versions are found.
+# Claude Code in one fixed version, where its installer puts it. The installer is loaded to a file and run then,
+# and claude --version checks the installation. The line above the version tells Renovate where new versions are
+# found.
 #
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_CODE_VERSION=2.1.353
@@ -28,8 +28,7 @@ RUN curl -fsSL https://claude.ai/install.sh -o /tmp/install.sh \
     && rm /tmp/install.sh \
     && claude --version
 
-# Mosaic's own files come last: a change of them builds only these two layers anew, not the downloads above. They
-# belong to root, whoever the user of the image is.
+# Mosaic's own files come last. They belong to root, whoever the user of the image is.
 COPY --chmod=755 mosaic /usr/local/bin/mosaic
 # The settings Claude Code works with in a run: its model, no line about itself in a commit, and no service of
 # the account.

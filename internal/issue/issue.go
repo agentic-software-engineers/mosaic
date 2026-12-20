@@ -62,14 +62,13 @@ var (
 	// The types are the ones of Conventional Commits.
 	issueBranch = regexp.MustCompile(
 		`^(build|chore|ci|docs|feat|fix|perf|refactor|revert|style|test)/[a-z0-9]+(-[a-z0-9]+)*$`)
-	// Printable characters without a space: an address as GitHub prints it.
+	// Printable characters without a space.
 	address = regexp.MustCompile(`^https://[!-~]+$`)
 )
 
 const (
-	// maxInput is the size limit of one document in bytes. Documents are handed to the container of the agent.
-	maxInput = 10 << 20
-	// maxInputs is the highest count of documents of one issue.
+	// maxInput is the size limit of one document in bytes.
+	maxInput  = 10 << 20
 	maxInputs = 20
 	// maxTitle and maxDescription are the highest counts of characters.
 	maxTitle       = 120
@@ -151,7 +150,7 @@ func CheckPullRequest(pullRequest string) error {
 	return nil
 }
 
-// oneLine reports whether a text is not empty, has no space around it, no line break and at most max characters.
+// oneLine reports whether a text is not empty, has no space around it, no line break and at most limit characters.
 func oneLine(text string, limit int) bool {
 	return text != "" && text == strings.TrimSpace(text) && !strings.ContainsAny(text, "\r\n") &&
 		utf8.RuneCountInString(text) <= limit

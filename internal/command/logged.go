@@ -31,7 +31,7 @@ func (l logged) Run(ctx context.Context, c Command) error {
 	if _, err := fmt.Fprintf(l.log, "\n$ %s\n", c); err != nil {
 		return err
 	}
-	// One writer for both, so that the lines of the program keep their order in the log and in what is kept.
+	// Output and errors of the program go through one writer, in the order the program prints them.
 	end := &tail{}
 	both := io.MultiWriter(l.log, end)
 	if c.Out == nil {
@@ -41,7 +41,7 @@ func (l logged) Run(ctx context.Context, c Command) error {
 		c.Err = both
 	}
 	err := l.runner.Run(ctx, c)
-	// Only the exit of this very program gets its lines: an error that wraps one is handed back as it is.
+	// Only an Exit of this program gets the lines. An error that wraps one is returned as it is.
 	if exit, ok := err.(Exit); ok { //nolint:errorlint // an exit that is wrapped keeps its wrapping
 		exit.Said = end.lines()
 		return exit
@@ -58,7 +58,7 @@ type tail struct {
 
 func (t *tail) Write(p []byte) (int, error) {
 	t.end = append(t.end, p...)
-	// Trimmed only at twice the size, so that a program that prints much does not make a copy with every line.
+	// The end is trimmed when it reaches twice the size.
 	if len(t.end) > 2*saidBytes {
 		t.end = append([]byte(nil), t.end[len(t.end)-saidBytes:]...)
 		t.cut = true
@@ -66,7 +66,7 @@ func (t *tail) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// lines are the last lines that hold something, each cut to the width a terminal shows well.
+// lines are the last lines that hold something, each cut to saidWidth characters.
 func (t *tail) lines() string {
 	end, cut := t.end, t.cut
 	if len(end) > saidBytes {
@@ -79,7 +79,7 @@ func (t *tail) lines() string {
 	}
 	var kept []string
 	for _, line := range all {
-		// A program that draws its progress writes over one line again and again: its last state counts.
+		// Of a line that the program writes over with \r, the last state is kept.
 		line = strings.TrimRight(line, "\r")
 		if at := strings.LastIndex(line, "\r"); at >= 0 {
 			line = line[at+1:]

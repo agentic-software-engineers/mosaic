@@ -22,7 +22,7 @@ func Lock(s *store.Store, projectName string) (func() error, error) {
 	if err != nil {
 		return nil, err
 	}
-	// The lock lies beside the project folder, so that removing the folder leaves it alone.
+	// The lock lies beside the project folder, not in it.
 	path := work + ".lock"
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, err

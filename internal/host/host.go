@@ -25,7 +25,7 @@ var ErrAccount = fault.Failed("the Git host did not say whom its sign-in belongs
 var (
 	accountID    = regexp.MustCompile(`^[0-9]{1,20}$`)
 	accountLogin = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,38}$`)
-	// A name of letters, digits, spaces, dots, hyphens and underscores: one that needs no quoting anywhere.
+	// A name of letters, digits, spaces, dots, hyphens and underscores.
 	accountName = regexp.MustCompile(`^[\p{L}\p{N}][\p{L}\p{N} ._-]{0,99}$`)
 	serverName  = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{0,252}$`)
 	// The owner and the name of a repo, as they stand in the path of its address.
@@ -73,7 +73,7 @@ func Of(name string) (Host, error) {
 // Git is a command of Git that talks to the host. Git asks the program of the host for the token, for this one
 // command only: nothing is written into the Git settings of the user.
 func (h Host) Git(dir string, args ...string) command.Command {
-	// The empty helper drops every helper the user has set, so only the program of the host answers.
+	// The empty helper drops every helper the user has set.
 	token := []string{"-c", "credential.helper=", "-c", "credential.helper=!" + h.program + " auth git-credential"}
 	return command.Command{
 		Dir:  dir,
@@ -107,7 +107,7 @@ func (h Host) Account(ctx context.Context, r command.Runner, repo string) (Accou
 	if err != nil {
 		return Account{}, err
 	}
-	// The answer comes from outside: every part is checked before it is used.
+	// Every part of the answer is checked.
 	parts := strings.Split(answer, "\n")
 	if len(parts) != 3 || !accountID.MatchString(parts[0]) || !accountLogin.MatchString(parts[1]) {
 		return Account{}, ErrAccount
@@ -120,9 +120,8 @@ func (h Host) Account(ctx context.Context, r command.Runner, repo string) (Accou
 }
 
 // PullRequest is the command that opens a pull request for a branch of the repo of the given address, from its
-// clone in the given folder, with a title and with the text of a file as its description. The repo is named to
-// the program of the host, which otherwise picks one by itself. The program prints the address of the pull
-// request. The title is joined to its switch, so that no title is read as a switch of its own.
+// clone in the given folder, with a title and with the text of a file as its description. It names the repo with
+// --repo and joins the title to its switch: --title=<title>. The program prints the address of the pull request.
 func (h Host) PullRequest(dir, repo, branch, title, descriptionFile string) (command.Command, error) {
 	named, err := repoName(repo)
 	if err != nil {

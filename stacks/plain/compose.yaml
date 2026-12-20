@@ -18,10 +18,9 @@ services:
     app:
         image: ${MOSAIC_IMAGE:?set by the program mosaic in stack/.env}
         # The container only waits: the program mosaic runs every command in it. After the seconds the program
-        # names it ends by itself, with everything that runs in it. The program stops the agent before that:
-        # this is the net below, for a program that is gone before then.
+        # names it ends by itself, with everything that runs in it.
         command: ["sleep", "${MOSAIC_LIFETIME:?set by the program mosaic in stack/.env}"]
-        # Hands signals on to the command, so the container stops at once.
+        # Hands signals on to the command.
         init: true
         working_dir: /workspace/build
         environment:
@@ -36,7 +35,7 @@ services:
             GIT_AUTHOR_EMAIL: ${MOSAIC_AUTHOR_EMAIL:?set by the program mosaic in stack/.env}
             GIT_COMMITTER_NAME: ${MOSAIC_AUTHOR_NAME}
             GIT_COMMITTER_EMAIL: ${MOSAIC_AUTHOR_EMAIL}
-            # The home folder is the place for temporary files: Claude Code keeps its own files there.
+            # The home folder lies in the temporary files. Claude Code keeps its own files there.
             HOME: /tmp
         # Nothing of the image can be changed. Two places take writing, and both are gone with the container.
         read_only: true

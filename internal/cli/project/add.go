@@ -35,8 +35,7 @@ func newAdd(app *cli.App) *cobra.Command {
 	return cmd
 }
 
-// add takes a project into Mosaic. The repo is not asked for: whether it can be reached shows in the first run of
-// the project.
+// add takes a project into Mosaic. It does not contact the repo.
 func add(app *cli.App, p project.Project) error {
 	if err := stack.Check(p.Stack); err != nil {
 		return err

@@ -20,14 +20,13 @@ var ErrSignIn = fault.Unavailable("the coding agent has no sign-in on this machi
 type Agent struct {
 	// Name is the agent as a project names it.
 	Name string
-	// signIn names the variables of which one holds the sign-in of the agent. Mosaic knows the names only: the
-	// stack hands the variables on to the container, and no value is ever read.
+	// signIn names the variables of which one holds the sign-in of the agent. The stack hands them on to the
+	// container.
 	signIn []string
 	// trust names the variable from which the program of the agent reads a file of certificates it is to trust
 	// on top of its own.
 	trust string
-	// command starts the agent in a container, in the folder of the code. The agent reads its task as its input
-	// and may do everything there: the container is what keeps it in.
+	// command starts the agent in a container, in the folder of the code. The agent reads its task from its input.
 	command []string
 }
 
@@ -36,10 +35,9 @@ var agents = []Agent{
 	{
 		Name:   "claude",
 		signIn: []string{"CLAUDE_CODE_OAUTH_TOKEN", "ANTHROPIC_API_KEY"},
-		// Claude Code runs on Node.
-		trust: "NODE_EXTRA_CA_CERTS",
+		trust:  "NODE_EXTRA_CA_CERTS",
 		// The settings lie in the image of the stack. stream-json prints every step of the agent as a line of its
-		// own, which the log of the run keeps.
+		// own.
 		command: []string{
 			"claude", "--print", "--dangerously-skip-permissions", "--settings", "/etc/mosaic/claude/settings.json",
 			"--output-format", "stream-json", "--verbose",

@@ -33,12 +33,12 @@ var ErrUnfinished = fault.Busy("another issue of this project is not finished")
 // AgentTime is how long the coding agent gets for one issue.
 const AgentTime = 60 * time.Minute
 
-// spare is how much longer than the agent's time its container lives. The container ends by itself then, with
-// everything that runs in it: that is the net below, for a program that is gone before the agent's time is up.
+// spare is how much longer than the agent's time its container lives. The container then ends by itself, with
+// everything that runs in it.
 const spare = 30 * time.Minute
 
-// cageTrust names the variable in which a cage of o3s names its file of certificates. The proxy of the cage reads
-// the encrypted connections, so the agent in the container needs the same file to reach its model.
+// cageTrust names the variable in which a cage of o3s names its file of certificates. A run hands this file to the
+// agent.
 const cageTrust = "NODE_EXTRA_CA_CERTS"
 
 // ErrBuilt is the error for a run of an issue that has its result already.
@@ -58,8 +58,7 @@ type Flow struct {
 	// Out takes what the developer reads while the work goes on.
 	Out io.Writer
 	// Now is the time of the work: the log is named after it, and the runs start and end by it.
-	Now func() time.Time
-	// Getenv reads a variable of the environment Mosaic runs in.
+	Now    func() time.Time
 	Getenv func(string) string
 	// AgentTime is how long the coding agent gets for one issue.
 	AgentTime time.Duration
@@ -69,9 +68,8 @@ type Flow struct {
 type step struct {
 	name string
 	do   func(context.Context) error
-	// until names the step that makes this one unnecessary once it is done: a later run of the issue leaves this
-	// step out. Most steps name themselves. A step that names none is taken by every run: it costs little, and
-	// the steps behind it rely on it.
+	// until names the step after which a later run of the issue leaves this step out. Most steps name
+	// themselves. A step that names none is taken by every run.
 	until string
 }
 
@@ -103,8 +101,7 @@ func readProgress(file, issueNumber string) (p progress, found bool, err error) 
 // done writes down that a step is done.
 func (p *progress) done(name string) error {
 	p.Done = append(p.Done, name)
-	// The first step that is written down is the clone, which makes the folder. Before it there is nothing to
-	// go on with, and nothing is written.
+	// Nothing is written before the clone has made the folder.
 	if _, err := os.Stat(filepath.Dir(p.file)); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}

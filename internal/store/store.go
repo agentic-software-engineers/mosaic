@@ -28,7 +28,7 @@ func Open(root string) *Store {
 	return &Store{root: root}
 }
 
-// Path is a path inside the folder of the store. Whoever calls it has checked the parts it is made of.
+// Path is a path inside the folder of the store. It does not check its parts.
 func (s *Store) Path(parts ...string) string {
 	return filepath.Join(append([]string{s.root}, parts...)...)
 }
@@ -62,7 +62,7 @@ func WriteJSON(path string, value any) error {
 }
 
 // Write writes a file and makes the folders above it. The content goes into a file beside it first, which then
-// takes the name: under the name lies the old file or the new one, never a part of one.
+// takes the name.
 func Write(path string, data []byte) (err error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return err

@@ -30,7 +30,7 @@ var ErrRepo = fault.Invalid("a repo is an https address of at most 255 character
 // ErrHost is the error for a kind of Git host Mosaic has no way to.
 var ErrHost = fault.Invalid("the Git host of a project is one of: " + strings.Join(host.Names(), ", "))
 
-// ErrStack is the error for a stack name that is none.
+// ErrStack is the error for a stack name that cannot name a folder.
 var ErrStack = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
 
 // ErrAgent is the error for an agent Mosaic has no way to.
