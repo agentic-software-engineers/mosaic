@@ -29,6 +29,9 @@ const spare = 30 * time.Minute
 // the encrypted connections, so the agent in the container needs the same file to reach its model.
 const cageTrust = "NODE_EXTRA_CA_CERTS"
 
+// ErrBuilt is the error for a run of an issue that has its result already.
+var ErrBuilt = fault.Exists("the issue is built already")
+
 // ErrAgentTime is the error for an agent that did not end in its time.
 var ErrAgentTime = fault.Unavailable("the agent did not end in its time")
 

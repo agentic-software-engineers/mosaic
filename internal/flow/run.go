@@ -48,6 +48,10 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err := built.Check(); err != nil {
 		return err
 	}
+	// A run gives an issue its result once. What is to be changed about it is a further issue.
+	if built.State == issue.StateBuilt {
+		return fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, built.Number, built.PullRequest)
+	}
 	work := job{issue: built}
 	if work.agent, err = agent.Of(p.Agent); err != nil {
 		return err

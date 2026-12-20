@@ -484,19 +484,46 @@ func TestRunLeavesIssuesAloneThatNoRunLeftBehind(t *testing.T) {
 	}
 }
 
-func TestASecondRunOfAnIssueGetsTheNextNumberAndAddsToItsPullRequest(t *testing.T) {
+func TestRunRefusesAnIssueThatIsBuiltAlready(t *testing.T) {
 	b := newBench(t)
 	if err := b.flow.Run(t.Context(), "shop", "001"); err != nil {
 		t.Fatalf("Run = %v", err)
 	}
+	commands := len(b.machine.Calls)
 	b.out.Reset()
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
+	want := "the issue is built already: 001 has the pull request " + commandtest.PullRequest + ", and a change to it is a further issue"
+	if !errors.Is(err, flow.ErrBuilt) || err.Error() != want {
+		t.Fatalf("Run = %v, want %q", err, want)
+	}
+	// Nothing is started, said or written down for it.
+	runs, _ := run.List(b.store, "shop", "001")
+	built, _ := issue.Read(b.store, "shop", "001")
+	if len(b.machine.Calls) != commands || b.out.Len() != 0 || len(runs) != 1 || built.State != issue.StateBuilt {
+		t.Errorf("after the refusal there are %d commands more, Mosaic said %q, the issue has %d runs and is %q, want nothing done and the issue as it was",
+			len(b.machine.Calls)-commands, b.out.String(), len(runs), built.State)
+	}
+}
+
+func TestABrokenIssueIsRunAgainUnderTheNextNumber(t *testing.T) {
+	b := newBench(t)
+	b.machine.On(clone, commandtest.Fail(128))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the clone to fail")
+	}
+	// Git makes the folder it clones into, as on a machine that reaches the repo again.
+	b.machine.On(clone, func(_ context.Context, c command.Command) error {
+		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
 	runs, list := run.List(b.store, "shop", "001")
-	said := "Open the pull request\n    It is open already: https://example.com/team/shop/pull/7\n"
-	if err != nil || list != nil || len(runs) != 2 || runs[1].Number != 2 || !strings.Contains(b.out.String(), said) {
-		t.Errorf("Run = %v with the runs %+v, %v, and said\n%s\nwant a second run that names the pull request of the first", err, runs, list, b.out.String())
+	built, _ := issue.Read(b.store, "shop", "001")
+	if err != nil || list != nil || len(runs) != 2 || runs[0].Result != run.ResultBroken || runs[1].Result != run.ResultDone || built.State != issue.StateBuilt {
+		t.Errorf("Run = %v with the runs %+v, %v, and the issue %q, want a broken first run, a second one that is done and the issue built", err, runs, list, built.State)
 	}
 }
 
