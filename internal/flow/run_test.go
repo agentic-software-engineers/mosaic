@@ -23,6 +23,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // bench is a Mosaic for the tests: a new store, a stand-in for the programs of the machine, and what Mosaic says.
@@ -47,61 +48,33 @@ const (
 	down    = "docker compose --project-name"
 )
 
-// start is the commit the repo of the tests stands at when the agent starts.
-const start = "0123456789abcdef0123456789abcdef01234567"
-
-// shop is the project the tests run.
-func shop() project.Project {
-	return project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
-}
-
 // newBench is a bench that holds the project shop with the issue 001. Its machine has the image of the stack,
 // clones into the work folder and finds a commit in the repo.
 func newBench(t *testing.T) *bench {
 	t.Helper()
-	root := t.TempDir()
-	s := store.Open(root)
-	machine := &commandtest.Fake{}
+	s := storetest.WithIssue(t)
+	root := s.Path()
+	machine := commandtest.Machine()
 	out := &bytes.Buffer{}
 	name, err := image.Name("plain")
 	if err != nil {
 		t.Fatalf("image.Name = %v", err)
 	}
-	opened, err := folder.Open(s, shop(), name, machine)
+	opened, err := folder.Open(s, storetest.Shop(), name, machine)
 	if err != nil {
 		t.Fatalf("folder.Open = %v", err)
 	}
-	if err := project.Add(s, shop()); err != nil {
-		t.Fatalf("project.Add = %v", err)
-	}
-	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
-		t.Fatalf("issue.Add = %v", err)
-	}
-	machine.On(account, commandtest.Print("12345\nshop-dev\nShop Developer\n"))
-	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
-	machine.On("gh pr create", commandtest.Print("https://example.com/team/shop/pull/7\n"))
-	// Git writes the bundle it packs.
-	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
-		return os.WriteFile(c.Args[3], []byte("the commits of the branch"), 0o600)
-	})
 	// Git makes the folder it clones into.
 	machine.On(clone, func(_ context.Context, c command.Command) error {
 		return os.MkdirAll(c.Args[len(c.Args)-1], 0o750)
 	})
 	return &bench{
 		flow: flow.Flow{
-			Store:  s,
-			Runner: machine,
-			Out:    out,
-			Now:    func() time.Time { return time.Date(2026, 12, 10, 8, 15, 30, 0, time.UTC) },
-			// The machine holds a sign-in of the agent, and no certificates of its own.
-			Getenv:    func(name string) string { return map[string]string{"CLAUDE_CODE_OAUTH_TOKEN": "a-placeholder"}[name] },
+			Store:     s,
+			Runner:    machine,
+			Out:       out,
+			Now:       func() time.Time { return time.Date(2026, 12, 10, 8, 15, 30, 0, time.UTC) },
+			Getenv:    commandtest.SignedIn,
 			AgentTime: time.Minute,
 		},
 		store: s, root: root, machine: machine, out: out,
@@ -133,7 +106,7 @@ func (b *bench) commands() []string {
 		compose + " exec --no-TTY app mosaic check",
 		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 		"git rev-parse --verify HEAD",
-		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
+		compose + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + commandtest.Commit + "..feat/notes",
 		compose + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + filepath.Join(b.path, "stack", "out.bundle") + " feat/notes",
 		clone[:len(clone)-len("clone")] + "-c core.hooksPath=/dev/null push --quiet origin refs/heads/feat/notes:refs/heads/feat/notes",
@@ -160,8 +133,8 @@ func TestRunOpensTheProjectAndTakesItAway(t *testing.T) {
 		t.Errorf("the commands were\n%s\nwant\n%s", strings.Join(b.machine.Calls, "\n"), strings.Join(want, "\n"))
 	}
 	got, err := project.Read(b.store, "shop")
-	if err != nil || !reflect.DeepEqual(got, shop()) {
-		t.Errorf("the store holds %+v, %v, want the project as it was: %+v", got, err, shop())
+	if err != nil || !reflect.DeepEqual(got, storetest.Shop()) {
+		t.Errorf("the store holds %+v, %v, want the project as it was: %+v", got, err, storetest.Shop())
 	}
 	if !b.gone() {
 		t.Error("the work folder is still there after the run")

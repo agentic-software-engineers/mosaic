@@ -21,6 +21,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // author is whom the commits of the tests are written for.
@@ -29,23 +30,12 @@ var author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.n
 // stackImage is the image the folders of the tests run with.
 const stackImage = "mosaic-plain:0123456789ab"
 
-// shop is the project the folders of the tests belong to.
-func shop() project.Project {
-	return project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
-}
-
 // open is the folder of the project shop in a new store, with a stand-in for the programs of the machine.
 func open(t *testing.T) (folder.Folder, *commandtest.Fake, string) {
 	t.Helper()
 	root := t.TempDir()
 	machine := &commandtest.Fake{}
-	f, err := folder.Open(store.Open(root), shop(), stackImage, machine)
+	f, err := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
 	if err != nil {
 		t.Fatalf("Open = %v", err)
 	}
@@ -81,13 +71,13 @@ func TestOpenPutsTheFolderIntoTheStoreAndNamesItsContainers(t *testing.T) {
 
 func TestOpenGivesTheSameNameForTheSameProjectInTheSameStoreOnly(t *testing.T) {
 	root, machine := t.TempDir(), &commandtest.Fake{}
-	blog := shop()
+	blog := storetest.Shop()
 	blog.Name = "blog"
 
-	first, err1 := folder.Open(store.Open(root), shop(), stackImage, machine)
-	again, err2 := folder.Open(store.Open(root), shop(), stackImage, machine)
+	first, err1 := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
+	again, err2 := folder.Open(store.Open(root), storetest.Shop(), stackImage, machine)
 	other, err3 := folder.Open(store.Open(root), blog, stackImage, machine)
-	elsewhere, err4 := folder.Open(store.Open(t.TempDir()), shop(), stackImage, machine)
+	elsewhere, err4 := folder.Open(store.Open(t.TempDir()), storetest.Shop(), stackImage, machine)
 
 	if err := errors.Join(err1, err2, err3, err4); err != nil {
 		t.Fatalf("Open = %v", err)
@@ -100,7 +90,7 @@ func TestOpenGivesTheSameNameForTheSameProjectInTheSameStoreOnly(t *testing.T) {
 
 func TestOpenRefusesAProjectWhoseNameCannotNameAFolder(t *testing.T) {
 	machine := &commandtest.Fake{}
-	unnamed := shop()
+	unnamed := storetest.Shop()
 	unnamed.Name = "../shop"
 
 	_, name := folder.Open(store.Open(t.TempDir()), unnamed, stackImage, machine)
@@ -300,19 +290,9 @@ func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
 	}
 }
 
-// packing lets the stand-in for Git write a bundle of the given content, as git bundle create does.
-func packing(machine *commandtest.Fake, content string) {
-	machine.On("git bundle create", func(_ context.Context, c command.Command) error {
-		if err := os.MkdirAll(filepath.Dir(c.Args[3]), 0o750); err != nil {
-			return err
-		}
-		return os.WriteFile(c.Args[3], []byte(content), 0o600)
-	})
-}
-
 func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
 	f, machine, _ := open(t)
-	packing(machine, "the commits of the branch")
+	machine.On("git bundle create", commandtest.Pack("the commits of the branch"))
 	received := ""
 	machine.On(compose(f)+" exec --no-TTY app sh -c mkdir", func(_ context.Context, c command.Command) error {
 		content, err := io.ReadAll(c.In)
@@ -349,7 +329,7 @@ func TestHandInEndsAtTheCommandThatFails(t *testing.T) {
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)
-		packing(machine, "the commits of the branch")
+		machine.On("git bundle create", commandtest.Pack("the commits of the branch"))
 		machine.On(c.fails, commandtest.Fail(7))
 
 		err := f.HandIn(t.Context(), "feat/notes")
@@ -486,14 +466,11 @@ func TestWorkHandsBackTheExitCodeOfTheAgentAndStartsNoneWithoutItsCertificates(t
 	}
 }
 
-// start is the commit the repos of the tests stand at.
-const start = "0123456789abcdef0123456789abcdef01234567"
-
 // standing lets the stand-in for Git name the commit the repo stands at, and makes the folder of the stack that
 // takes the bundle.
 func standing(t *testing.T, f folder.Folder, machine *commandtest.Fake) {
 	t.Helper()
-	machine.On("git rev-parse --verify HEAD", commandtest.Print(start+"\n"))
+	machine.On("git rev-parse --verify HEAD", commandtest.Print(commandtest.Commit+"\n"))
 	if err := os.MkdirAll(filepath.Join(f.Path, "stack"), 0o750); err != nil {
 		t.Fatal(err)
 	}
@@ -509,7 +486,7 @@ func TestFetchCommitsBringsWhatTheBranchGainedOutAsABundle(t *testing.T) {
 	bundle := filepath.Join(f.Path, "stack", "out.bundle")
 	want := []string{
 		"git rev-parse --verify HEAD",
-		compose(f) + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + start + "..feat/notes",
+		compose(f) + " exec --no-TTY app git bundle create --quiet /tmp/mosaic/out.bundle " + commandtest.Commit + "..feat/notes",
 		compose(f) + " exec --no-TTY app cat /tmp/mosaic/out.bundle",
 		"git -c core.hooksPath=/dev/null pull --quiet --ff-only " + bundle + " feat/notes",
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // call runs mosaic project with the given words over the given store and hands back what it wrote. The programs
@@ -42,13 +43,7 @@ func TestAddTakesAProject(t *testing.T) {
 
 	out, err := call(s, shop()...)
 
-	want := project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
+	want := storetest.Shop()
 	got, read := project.Read(s, "shop")
 	if want := "✓ Project shop is added\n"; err != nil || out != want {
 		t.Errorf("project add = %q, %v, want %q", out, err, want)

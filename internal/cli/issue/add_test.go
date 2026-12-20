@@ -12,6 +12,7 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // call runs mosaic issue with the given words over the given store and hands back what it wrote.
@@ -25,16 +26,6 @@ func call(s *store.Store, args ...string) (string, error) {
 	return out.String(), err
 }
 
-// shop is a store that holds the project shop.
-func shop(t *testing.T) *store.Store {
-	t.Helper()
-	s := store.Open(t.TempDir())
-	if err := project.Add(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
-		t.Fatalf("project.Add = %v", err)
-	}
-	return s
-}
-
 // document writes a file of the given name into a folder of its own and returns its path.
 func document(t *testing.T, name string) string {
 	t.Helper()
@@ -46,7 +37,7 @@ func document(t *testing.T, name string) string {
 }
 
 func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 
 	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.\n\n- with a title", "--branch", "feat/notes",
 		"--input", document(t, "sketch.txt"), "--input", document(t, "concept.md"))
@@ -66,7 +57,7 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 }
 
 func TestAddGivesTheNextNumber(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	if _, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"); err != nil {
 		t.Fatalf("issue add = %v", err)
 	}
@@ -98,7 +89,7 @@ func TestAddRefusesWhatIsWrongAndEntersNothing(t *testing.T) {
 		{"a wrong document behind a right one", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--input", document(t, "sketch.txt"), "--input", folder}, issue.ErrInput},
 	}
 	for _, c := range cases {
-		s := shop(t)
+		s := storetest.WithShop(t)
 
 		out, err := call(s, c.args...)
 
@@ -121,7 +112,7 @@ func TestAddNeedsItsProjectItsTitleItsDescriptionAndItsBranch(t *testing.T) {
 		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "wrong use of the command: unknown flag: --file (usage: issue add <project>)"},
 	}
 	for _, c := range cases {
-		s := shop(t)
+		s := storetest.WithShop(t)
 
 		_, err := call(s, c.args...)
 

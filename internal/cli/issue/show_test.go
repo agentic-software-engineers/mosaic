@@ -5,10 +5,11 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/issue"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	entered, err := issue.Add(s, "shop", "Notes", "A page for notes.\n\n- with a title\n", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
@@ -27,7 +28,7 @@ func TestShowWritesAnIssueThatWasJustEntered(t *testing.T) {
 }
 
 func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 	built, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 	if err != nil {
 		t.Fatalf("issue.Add = %v", err)
@@ -59,7 +60,7 @@ func TestShowNamesTheBranchThePullRequestAndTheDocuments(t *testing.T) {
 }
 
 func TestShowNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s := shop(t)
+	s := storetest.WithShop(t)
 
 	_, missing := call(s, "show", "shop", "007")
 	_, wrong := call(s, "show", "shop", "../001")

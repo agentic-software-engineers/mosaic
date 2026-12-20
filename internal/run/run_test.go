@@ -14,24 +14,11 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/run"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 // started is the start of the runs the tests save.
 var started = time.Date(2026, 12, 7, 18, 0, 0, 0, time.UTC)
-
-// notes is a store that holds the project shop with the issue 001.
-func notes(t *testing.T) (*store.Store, string) {
-	t.Helper()
-	root := t.TempDir()
-	s := store.Open(root)
-	if err := project.Save(s, project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: "plain", Agent: "claude"}); err != nil {
-		t.Fatalf("project.Save = %v", err)
-	}
-	if _, err := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes"); err != nil {
-		t.Fatalf("issue.Add = %v", err)
-	}
-	return s, root
-}
 
 // save writes the runs of the issue 001 with the given numbers.
 func save(t *testing.T, s *store.Store, numbers ...int) {
@@ -206,7 +193,7 @@ func TestSaveTakesTheOutermostValuesThatAreAllowed(t *testing.T) {
 }
 
 func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	before := time.Now().UTC().Truncate(time.Second)
 
 	first, err1 := run.Add(s, "shop", "001")
@@ -228,7 +215,7 @@ func TestAddGivesRisingNumbersAndStartsNow(t *testing.T) {
 }
 
 func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	save(t, s, 2, 9)
 
 	added, err := run.Add(s, "shop", "001")
@@ -239,7 +226,7 @@ func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 }
 
 func TestAddRefusesTheThousandthRun(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 	save(t, s, 999)
 
 	_, err := run.Add(s, "shop", "001")
@@ -250,7 +237,8 @@ func TestAddRefusesTheThousandthRun(t *testing.T) {
 }
 
 func TestAddNeedsAnIssueTheProjectHolds(t *testing.T) {
-	s, root := notes(t)
+	s := storetest.WithIssue(t)
+	root := s.Path()
 
 	_, err := run.Add(s, "shop", "007")
 
@@ -261,7 +249,8 @@ func TestAddNeedsAnIssueTheProjectHolds(t *testing.T) {
 }
 
 func TestRunsAreListedByNumber(t *testing.T) {
-	s, root := notes(t)
+	s := storetest.WithIssue(t)
+	root := s.Path()
 	save(t, s, 10, 2, 1)
 	runs := filepath.Join(root, "projects", "shop", "issues", "001", "runs")
 	// None of these is a run: no number, another spelling of 1, no run.json.
@@ -283,7 +272,7 @@ func TestRunsAreListedByNumber(t *testing.T) {
 }
 
 func TestRunsOfAnIssueWithoutRunsAreNone(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 
 	listed, err := run.List(s, "shop", "001")
 
@@ -293,7 +282,7 @@ func TestRunsOfAnIssueWithoutRunsAreNone(t *testing.T) {
 }
 
 func TestRunsNeedAnIssueTheProjectHolds(t *testing.T) {
-	s, _ := notes(t)
+	s := storetest.WithIssue(t)
 
 	_, err := run.List(s, "shop", "007")
 

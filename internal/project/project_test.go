@@ -13,18 +13,13 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/host"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestSaveWritesItsFile(t *testing.T) {
 	root := t.TempDir()
 	s := store.Open(root)
-	p := project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
+	p := storetest.Shop()
 
 	if err := project.Save(s, p); err != nil {
 		t.Fatalf("Save = %v", err)
@@ -68,13 +63,7 @@ func TestSaveLeavesOutEmptyLists(t *testing.T) {
 
 func TestProjectIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
-	want := project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
-	}
+	want := storetest.Shop()
 	if err := project.Save(s, want); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
@@ -164,22 +153,22 @@ func TestProjectRefusesANameThatCannotNameAFolder(t *testing.T) {
 func TestAddWritesANewProject(t *testing.T) {
 	s := store.Open(t.TempDir())
 
-	if err := project.Add(s, valid()); err != nil {
+	if err := project.Add(s, storetest.Shop()); err != nil {
 		t.Fatalf("Add = %v", err)
 	}
 
 	got, err := project.Read(s, "shop")
-	if err != nil || !reflect.DeepEqual(got, valid()) {
-		t.Errorf("Read = %+v, %v, want %+v", got, err, valid())
+	if err != nil || !reflect.DeepEqual(got, storetest.Shop()) {
+		t.Errorf("Read = %+v, %v, want %+v", got, err, storetest.Shop())
 	}
 }
 
 func TestAddNeverWritesOverAProject(t *testing.T) {
 	s := store.Open(t.TempDir())
-	if err := project.Add(s, valid()); err != nil {
+	if err := project.Add(s, storetest.Shop()); err != nil {
 		t.Fatalf("Add = %v", err)
 	}
-	second := valid()
+	second := storetest.Shop()
 	second.Repo = "https://example.com/other/shop.git"
 
 	err := project.Add(s, second)
@@ -188,31 +177,20 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 	if !errors.Is(err, project.ErrExists) || err.Error() != "a project of this name exists: shop" {
 		t.Errorf("Add = %v, want %q", err, "a project of this name exists: shop")
 	}
-	if !reflect.DeepEqual(got, valid()) {
-		t.Errorf("the project is now %+v, want it as it was: %+v", got, valid())
+	if !reflect.DeepEqual(got, storetest.Shop()) {
+		t.Errorf("the project is now %+v, want it as it was: %+v", got, storetest.Shop())
 	}
 }
 
 func TestAddChecksTheProjectBeforeItWrites(t *testing.T) {
 	root := t.TempDir()
-	wrong := valid()
+	wrong := storetest.Shop()
 	wrong.Repo = "--upload-pack=x"
 
 	err := project.Add(store.Open(root), wrong)
 
 	if entries, _ := os.ReadDir(root); !errors.Is(err, project.ErrRepo) || len(entries) != 0 {
 		t.Errorf("Add = %v with %d entries in the store, want %v and nothing written", err, len(entries), project.ErrRepo)
-	}
-}
-
-// valid is a project that passes every check.
-func valid() project.Project {
-	return project.Project{
-		Name:  "shop",
-		Repo:  "https://example.com/team/shop.git",
-		Host:  "github",
-		Stack: "plain",
-		Agent: "claude",
 	}
 }
 
@@ -248,7 +226,7 @@ func TestSaveChecksEveryValue(t *testing.T) {
 	}
 	for _, c := range cases {
 		root := t.TempDir()
-		p := valid()
+		p := storetest.Shop()
 		c.change(&p)
 
 		err := project.Save(store.Open(root), p)
@@ -260,7 +238,7 @@ func TestSaveChecksEveryValue(t *testing.T) {
 }
 
 func TestSaveTakesTheLongestValuesThatAreAllowed(t *testing.T) {
-	p := valid()
+	p := storetest.Shop()
 	p.Name = strings.Repeat("a", 40)
 	p.Repo = "https://" + strings.Repeat("a", 247)
 	p.Stack = strings.Repeat("a", 40)
@@ -331,7 +309,7 @@ func TestTheErrorOfAnAgentNamesEveryAgentThereIs(t *testing.T) {
 
 func TestAProjectTakesEveryAgentThereIs(t *testing.T) {
 	for _, name := range agent.Names() {
-		p := valid()
+		p := storetest.Shop()
 		p.Agent = name
 
 		if err := p.Check(); err != nil {
@@ -342,7 +320,7 @@ func TestAProjectTakesEveryAgentThereIs(t *testing.T) {
 
 func TestAProjectTakesEveryKindOfHostThereIs(t *testing.T) {
 	for _, name := range host.Names() {
-		p := valid()
+		p := storetest.Shop()
 		p.Host = name
 
 		if err := p.Check(); err != nil {

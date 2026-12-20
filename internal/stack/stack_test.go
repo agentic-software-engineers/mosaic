@@ -9,8 +9,8 @@ import (
 	"testing"
 
 	"github.com/agentic-software-engineers/mosaic/internal/fault"
-	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
+	"github.com/agentic-software-engineers/mosaic/internal/storetest"
 )
 
 func TestCheckTakesEveryStackMosaicBringsAlong(t *testing.T) {
@@ -27,7 +27,8 @@ func TestCheckTakesEveryStackMosaicBringsAlong(t *testing.T) {
 
 func TestAProjectTakesTheNameOfEveryStack(t *testing.T) {
 	for _, name := range stack.Names() {
-		entry := project.Project{Name: "shop", Repo: "https://example.com/team/shop.git", Host: "github", Stack: name, Agent: "claude"}
+		entry := storetest.Shop()
+		entry.Stack = name
 
 		if err := entry.Check(); err != nil {
 			t.Errorf("a project of the stack %s = %v, want it accepted", name, err)

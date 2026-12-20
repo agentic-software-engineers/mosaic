@@ -68,7 +68,7 @@ func TestGitLetsGitAskTheProgramOfTheHostForTheToken(t *testing.T) {
 
 func TestAccountAsksTheProgramOfTheHostWhomTheSignInBelongsTo(t *testing.T) {
 	machine := &commandtest.Fake{}
-	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
+	machine.On("gh api", commandtest.Print(commandtest.Account))
 
 	account, err := github(t).Account(t.Context(), machine, "https://github.com/team/shop.git")
 
