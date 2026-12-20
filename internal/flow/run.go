@@ -45,35 +45,35 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
-	built, err := issue.Read(f.Store, p.Name, issueNumber)
+	given, err := issue.Read(f.Store, p.Name, issueNumber)
 	if err != nil {
 		return err
 	}
 	// The file of the issue may have been changed by hand or by an agent since it was entered.
-	if err := built.Check(); err != nil {
+	if err := given.Check(); err != nil {
 		return err
 	}
 	// A run gives an issue its result once. What is to be changed about it is a further issue.
-	if built.State == issue.StateBuilt {
-		return fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, built.Number, built.PullRequest)
+	if given.State == issue.StateBuilt {
+		return fmt.Errorf("%w: %s has the pull request %s, and a change to it is a further issue", ErrBuilt, given.Number, given.PullRequest)
 	}
-	work := job{issue: built}
+	work := job{issue: given}
 	if work.agent, err = agent.Of(p.Agent); err != nil {
 		return err
 	}
 	if err := work.agent.CheckSignIn(f.Getenv); err != nil {
 		return err
 	}
-	if work.description, err = issue.Description(f.Store, p.Name, built.Number); err != nil {
+	if work.description, err = issue.Description(f.Store, p.Name, given.Number); err != nil {
 		return err
 	}
-	if work.documents, err = issue.Inputs(f.Store, p.Name, built.Number); err != nil {
+	if work.documents, err = issue.Inputs(f.Store, p.Name, given.Number); err != nil {
 		return err
 	}
-	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, built.Number); err != nil {
+	if work.documentsDir, err = issue.InputDir(f.Store, p.Name, given.Number); err != nil {
 		return err
 	}
-	if work.descriptionFile, err = issue.DescriptionFile(f.Store, p.Name, built.Number); err != nil {
+	if work.descriptionFile, err = issue.DescriptionFile(f.Store, p.Name, given.Number); err != nil {
 		return err
 	}
 	stackImage, err := image.Name(p.Stack)
@@ -91,13 +91,13 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
-	left, resumed, err := readProgress(filepath.Join(workDir, progressFile), built.Number)
+	left, resumed, err := readProgress(filepath.Join(workDir, progressFile), given.Number)
 	if err != nil {
 		return err
 	}
 	// The folder of a built issue is only waiting to be taken away: the run takes it away first.
 	leftBy := ""
-	if left.Issue != built.Number {
+	if left.Issue != given.Number {
 		other, err := issue.Read(f.Store, p.Name, left.Issue)
 		if err != nil {
 			return err
@@ -106,9 +106,9 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 			return fmt.Errorf("%w: %s", ErrUnfinished, left.Issue)
 		}
 		leftBy = left.Issue
-		left, resumed = progress{Issue: built.Number, file: left.file}, false
+		left, resumed = progress{Issue: given.Number, file: left.file}, false
 	}
-	log, err := f.openLog(p.Name, built.Number+"-run")
+	log, err := f.openLog(p.Name, given.Number+"-run")
 	if err != nil {
 		return err
 	}
@@ -117,7 +117,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
-	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, p.Stack, log.Name()); err != nil {
+	if err := f.say("Running issue %s of %s (%s)\n    log: %s", given.Number, p.Name, p.Stack, log.Name()); err != nil {
 		return err
 	}
 	if resumed {
@@ -135,7 +135,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// From here on the run is written down, and the issue says that it is being built. How the run ended is
 	// written down whatever happens.
-	record, err := run.Add(f.Store, p.Name, built.Number, f.Now())
+	record, err := run.Add(f.Store, p.Name, given.Number, f.Now())
 	if err != nil {
 		return err
 	}
@@ -152,7 +152,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		// A run that fails leaves everything as it is, so that the next run of the issue goes on at the step
 		// that failed. Only the containers are stopped: nothing works on in them unseen.
-		if _, made := os.Stat(opened.Path); made != nil {
+		if _, missing := os.Stat(opened.Path); missing != nil {
 			return err
 		}
 		return errors.Join(err, f.walk(closing, &left, step{name: "Stop the services", do: opened.Stop}))
@@ -160,7 +160,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err := f.walk(closing, &left, step{name: "Remove the project folder", do: opened.Remove}); err != nil {
 		return err
 	}
-	return f.say("✓ Issue %s of %s is built: %s", built.Number, p.Name, work.issue.PullRequest)
+	return f.say("✓ Issue %s of %s is built: %s", given.Number, p.Name, work.issue.PullRequest)
 }
 
 // endedEarly is the reason of a run that Mosaic did not see the end of.
@@ -241,10 +241,10 @@ func span(d time.Duration) string {
 // and commits; every step around it is a fixed command of Mosaic. What a step finds out for the later ones, it
 // keeps in the job.
 func (f Flow) steps(opened folder.Folder, work *job) []step {
-	built := work.issue
+	given := work.issue
 	fetch := "Fetch the commits of the agent"
 	// The issue as the agent reads it: in its task, and in a file of the container.
-	text := built.Text(work.description)
+	text := given.Text(work.description)
 	return []step{
 		{name: "Ask the Git host whom the sign-in belongs to", do: func(ctx context.Context) (err error) {
 			if work.author, err = opened.Host.Account(ctx, opened.Runner, opened.Project.Repo); err != nil {
@@ -260,8 +260,8 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 			return f.note("The image was missing and is built now.")
 		}},
 		once("Clone the repo", opened.Clone),
-		once("Take the branch "+built.Branch, func(ctx context.Context) error {
-			made, err := opened.Switch(ctx, built.Branch)
+		once("Take the branch "+given.Branch, func(ctx context.Context) error {
+			made, err := opened.Switch(ctx, given.Branch)
 			if err != nil || !made {
 				return err
 			}
@@ -271,7 +271,7 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 		{name: "Start the services", do: func(ctx context.Context) error {
 			return opened.Start(ctx, work.author, f.AgentTime+spare)
 		}},
-		once("Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }),
+		once("Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, given.Branch) }),
 		{name: "Check the services", do: opened.Check},
 		// Every run hands the issue in: the container holds it as the store does now.
 		{name: "Hand the issue to the container", do: func(ctx context.Context) error {
@@ -293,14 +293,14 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 			}
 			return err
 		}},
-		once(fetch, func(ctx context.Context) error { return opened.FetchCommits(ctx, built.Branch) }),
-		once("Push the branch "+built.Branch, func(ctx context.Context) error { return opened.Push(ctx, built.Branch) }),
+		once(fetch, func(ctx context.Context) error { return opened.FetchCommits(ctx, given.Branch) }),
+		once("Push the branch "+given.Branch, func(ctx context.Context) error { return opened.Push(ctx, given.Branch) }),
 		once("Open the pull request", func(ctx context.Context) (err error) {
 			// An issue that was built before has its pull request: the push added the new commits to it.
 			if work.issue.PullRequest != "" {
 				return f.note("It is open already: %s", work.issue.PullRequest)
 			}
-			if work.issue.PullRequest, err = opened.OpenPullRequest(ctx, built.Branch, built.Title, work.descriptionFile); err != nil {
+			if work.issue.PullRequest, err = opened.OpenPullRequest(ctx, given.Branch, given.Title, work.descriptionFile); err != nil {
 				return err
 			}
 			// With its pull request the issue has its result, whatever comes after.
