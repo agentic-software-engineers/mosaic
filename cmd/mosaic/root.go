@@ -16,6 +16,7 @@ var version = "dev"
 // newRoot is the command mosaic with all its groups and commands.
 func newRoot(app *cli.App) *cobra.Command {
 	root := cli.Group("mosaic", "Build the issues of your projects, from the issue to the pull request")
+	root.Long = root.Short + "\n\n" + cli.ExitCodes
 	root.Version = version
 	// An error is printed once, where the program ends, and without the help text behind it.
 	root.SilenceErrors = true

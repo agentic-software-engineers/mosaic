@@ -68,7 +68,7 @@ func TestShowNeedsAnIssueTheProjectHolds(t *testing.T) {
 	if !errors.Is(missing, issue.ErrNoIssue) || !errors.Is(wrong, issue.ErrNumber) {
 		t.Errorf("issue show = %v for 007 and %v for ../001, want %v and %v", missing, wrong, issue.ErrNoIssue, issue.ErrNumber)
 	}
-	if want := "accepts 2 arg(s), received 1"; unnamed == nil || unnamed.Error() != want {
+	if want := "wrong use of the command: it takes 2 values and got 1 (usage: issue show <project> <number>)"; unnamed == nil || unnamed.Error() != want {
 		t.Errorf("issue show shop = %v, want %q", unnamed, want)
 	}
 }

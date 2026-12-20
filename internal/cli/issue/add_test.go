@@ -51,7 +51,7 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.\n\n- with a title", "--branch", "feat/notes",
 		"--input", document(t, "sketch.txt"), "--input", document(t, "concept.md"))
 
-	if err != nil || out != "✓ Issue 001 is entered\n" {
+	if err != nil || out != "✓ Issue 001 of shop is entered\n" {
 		t.Fatalf("issue add = %q, %v, want the issue 001 named as entered", out, err)
 	}
 	entered, _ := issue.Read(s, "shop", "001")
@@ -73,7 +73,7 @@ func TestAddGivesTheNextNumber(t *testing.T) {
 
 	out, err := call(s, "add", "shop", "--title", "Edit notes", "--description", "Notes can be changed.", "--branch", "feat/notes")
 
-	if err != nil || out != "✓ Issue 002 is entered\n" {
+	if err != nil || out != "✓ Issue 002 of shop is entered\n" {
 		t.Errorf("issue add = %q, %v, want the issue 002 named as entered", out, err)
 	}
 }
@@ -114,11 +114,11 @@ func TestAddNeedsItsProjectItsTitleItsDescriptionAndItsBranch(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no project", []string{"add", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, "accepts 1 arg(s), received 0"},
-		{"no description", []string{"add", "shop", "--title", "Notes", "--branch", "feat/notes"}, `required flag(s) "description" not set`},
-		{"no branch", []string{"add", "shop", "--title", "Notes", "--description", "x"}, `required flag(s) "branch" not set`},
-		{"nothing but the project", []string{"add", "shop"}, `required flag(s) "branch", "description", "title" not set`},
-		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "unknown flag: --file"},
+		{"no project", []string{"add", "--title", "Notes", "--description", "x", "--branch", "feat/notes"}, "wrong use of the command: it takes 1 value and got 0 (usage: issue add <project>)"},
+		{"no description", []string{"add", "shop", "--title", "Notes", "--branch", "feat/notes"}, "wrong use of the command: it needs --description (usage: issue add <project>)"},
+		{"no branch", []string{"add", "shop", "--title", "Notes", "--description", "x"}, "wrong use of the command: it needs --branch (usage: issue add <project>)"},
+		{"nothing but the project", []string{"add", "shop"}, "wrong use of the command: it needs --title, --description, --branch (usage: issue add <project>)"},
+		{"a switch the command does not have", []string{"add", "shop", "--title", "Notes", "--description", "x", "--branch", "feat/notes", "--file", "issue.md"}, "wrong use of the command: unknown flag: --file (usage: issue add <project>)"},
 	}
 	for _, c := range cases {
 		s := shop(t)

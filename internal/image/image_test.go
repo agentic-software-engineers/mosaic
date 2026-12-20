@@ -43,10 +43,10 @@ func TestEnsureBuildsNothingWhenTheImageIsThere(t *testing.T) {
 	docker := &commandtest.Fake{}
 	want, _ := image.Name("plain")
 
-	name, built, err := image.Ensure(t.Context(), docker, "plain")
+	built, err := image.Ensure(t.Context(), docker, "plain")
 
-	if err != nil || built || name != want {
-		t.Errorf("Ensure = %q, built %v, %v, want %q found and nothing built", name, built, err, want)
+	if err != nil || built {
+		t.Errorf("Ensure = built %v, %v, want the image found and nothing built", built, err)
 	}
 	if calls := []string{inspect + " --format {{.Id}} " + want}; !reflect.DeepEqual(docker.Calls, calls) {
 		t.Errorf("the commands were %v, want %v", docker.Calls, calls)
@@ -69,10 +69,10 @@ func TestEnsureBuildsAMissingImageFromTheFilesInTheProgram(t *testing.T) {
 		return nil
 	})
 
-	name, built, err := image.Ensure(t.Context(), docker, "plain")
+	built, err := image.Ensure(t.Context(), docker, "plain")
 
-	if err != nil || !built || name != want {
-		t.Fatalf("Ensure = %q, built %v, %v, want %q built", name, built, err, want)
+	if err != nil || !built {
+		t.Fatalf("Ensure = built %v, %v, want the image built", built, err)
 	}
 	if calls := []string{inspect + " --format {{.Id}} " + want, build + " --tag " + want + " " + folder}; !reflect.DeepEqual(docker.Calls, calls) {
 		t.Errorf("the commands were %v, want %v", docker.Calls, calls)
@@ -94,10 +94,10 @@ func TestEnsureRemovesTheUnpackedFilesAlsoWhenTheBuildFails(t *testing.T) {
 		return commandtest.Fail(17)(ctx, c)
 	})
 
-	name, built, err := image.Ensure(t.Context(), docker, "plain")
+	built, err := image.Ensure(t.Context(), docker, "plain")
 
-	if command.Code(err) != 17 || built || name != "" {
-		t.Errorf("Ensure = %q, built %v, %v, want the exit code 17 of the build and no image", name, built, err)
+	if command.Code(err) != 17 || built {
+		t.Errorf("Ensure = built %v, %v, want the exit code 17 of the build and no image", built, err)
 	}
 	if _, err := os.Stat(folder); folder == "" || !os.IsNotExist(err) {
 		t.Errorf("the folder %q gives %v after the failed build, want it removed", folder, err)
@@ -113,7 +113,7 @@ func TestEnsureBuildsNothingWhenItCannotAskForTheImage(t *testing.T) {
 		docker := &commandtest.Fake{}
 		docker.On(inspect, answer)
 
-		_, built, err := image.Ensure(t.Context(), docker, "plain")
+		built, err := image.Ensure(t.Context(), docker, "plain")
 
 		if err == nil || built || len(docker.Calls) != 1 {
 			t.Errorf("%s: Ensure = built %v, %v after the commands %v, want an error and no build", name, built, err, docker.Calls)
@@ -124,7 +124,7 @@ func TestEnsureBuildsNothingWhenItCannotAskForTheImage(t *testing.T) {
 func TestEnsureNeedsAStackMosaicBringsAlong(t *testing.T) {
 	docker := &commandtest.Fake{}
 
-	_, _, err := image.Ensure(t.Context(), docker, "rust")
+	_, err := image.Ensure(t.Context(), docker, "rust")
 
 	if !errors.Is(err, stack.ErrNoStack) || len(docker.Calls) != 0 {
 		t.Errorf("Ensure = %v after the commands %v, want %v and no command", err, docker.Calls, stack.ErrNoStack)

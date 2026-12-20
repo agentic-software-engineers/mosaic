@@ -38,7 +38,7 @@ func TestListOfNoProjectsSaysSo(t *testing.T) {
 func TestListTakesNoFurtherWord(t *testing.T) {
 	_, err := call(store.Open(t.TempDir()), "list", "shop")
 
-	if want := `unknown command "shop" for "project list"`; err == nil || err.Error() != want {
+	if want := "wrong use of the command: it takes no value and got 1 (usage: project list)"; err == nil || err.Error() != want {
 		t.Errorf("project list shop = %v, want %q", err, want)
 	}
 }

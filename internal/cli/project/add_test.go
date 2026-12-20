@@ -50,7 +50,7 @@ func TestAddTakesAProject(t *testing.T) {
 		Agent: "claude",
 	}
 	got, read := project.Read(s, "shop")
-	if want := "✓ shop is added\n"; err != nil || out != want {
+	if want := "✓ Project shop is added\n"; err != nil || out != want {
 		t.Errorf("project add = %q, %v, want %q", out, err, want)
 	}
 	if read != nil || !reflect.DeepEqual(got, want) {
@@ -89,13 +89,13 @@ func TestAddNeedsItsNameItsRepoItsHostItsStackAndItsAgent(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, "accepts 1 arg(s), received 0"},
-		{"two names", shop("blog"), "accepts 1 arg(s), received 2"},
-		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "plain", "--agent", "claude"}, `required flag(s) "repo" not set`},
-		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "plain", "--agent", "claude"}, `required flag(s) "host" not set`},
-		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain"}, `required flag(s) "agent" not set`},
-		{"nothing but the name", []string{"add", "shop"}, `required flag(s) "agent", "host", "repo", "stack" not set`},
-		{"a switch the command does not have", shop("--kit", "blank"), "unknown flag: --kit"},
+		{"no name", []string{"add", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it takes 1 value and got 0 (usage: project add <name>)"},
+		{"two names", shop("blog"), "wrong use of the command: it takes 1 value and got 2 (usage: project add <name>)"},
+		{"no repo", []string{"add", "shop", "--host", "github", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it needs --repo (usage: project add <name>)"},
+		{"no host", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--stack", "plain", "--agent", "claude"}, "wrong use of the command: it needs --host (usage: project add <name>)"},
+		{"no agent", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain"}, "wrong use of the command: it needs --agent (usage: project add <name>)"},
+		{"nothing but the name", []string{"add", "shop"}, "wrong use of the command: it needs --repo, --host, --stack, --agent (usage: project add <name>)"},
+		{"a switch the command does not have", shop("--kit", "blank"), "wrong use of the command: unknown flag: --kit (usage: project add <name>)"},
 	}
 	for _, c := range cases {
 		s := store.Open(t.TempDir())

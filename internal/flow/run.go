@@ -85,6 +85,12 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
+	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, p.Stack, log.Name()); err != nil {
+		return err
+	}
+	if err := f.settle(p.Name); err != nil {
+		return err
+	}
 	// From here on the run is written down, and the issue says that it is being built. How the run ended is
 	// written down whatever happens.
 	record, err := run.Add(f.Store, p.Name, built.Number)
@@ -97,9 +103,6 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	defer func() { err = errors.Join(err, f.conclude(p.Name, &work, record, err)) }()
 
-	if err := f.say("Running issue %s of %s (%s)\n    log: %s", built.Number, p.Name, p.Stack, log.Name()); err != nil {
-		return err
-	}
 	if err := f.walk(ctx, f.ready(opened, &work)...); err != nil {
 		return err
 	}
@@ -114,7 +117,49 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	if err != nil {
 		return err
 	}
-	return f.say("✓ The run of issue %s of %s is done", built.Number, p.Name)
+	return f.say("✓ Issue %s of %s is built: %s", built.Number, p.Name, work.issue.PullRequest)
+}
+
+// endedEarly is the reason of a run that Mosaic did not see the end of.
+const endedEarly = "Mosaic ended before the run did"
+
+// settle writes down the end of every run of the project that never ended, because Mosaic was stopped hard while
+// it was going. Whoever holds the lock of the project knows that no run of it is going: an issue that still says
+// building is left over. Its open runs become broken, and so does the issue, as after every run that did not go
+// through.
+func (f Flow) settle(projectName string) error {
+	issues, err := issue.List(f.Store, projectName)
+	if err != nil {
+		return err
+	}
+	for _, left := range issues {
+		if left.State != issue.StateBuilding {
+			continue
+		}
+		runs, err := run.List(f.Store, projectName, left.Number)
+		if err != nil {
+			return err
+		}
+		for _, going := range runs {
+			if !going.Ended.IsZero() {
+				continue
+			}
+			going.Ended = time.Now().UTC().Truncate(time.Second)
+			going.Result = run.ResultBroken
+			going.Reason = endedEarly
+			if err := run.Save(f.Store, projectName, left.Number, going); err != nil {
+				return err
+			}
+		}
+		left.State = issue.StateBroken
+		if err := issue.Save(f.Store, projectName, left); err != nil {
+			return err
+		}
+		if err := f.note("Issue %s was left building by a run that never ended: it is broken now.", left.Number); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // conclude writes down how a run ended, in the run and in its issue. A run that went through is done and leaves
@@ -160,7 +205,7 @@ func (f Flow) ready(opened folder.Folder, work *job) []step {
 			return f.note("The commits of the run are written for %s.", work.author.Name)
 		}},
 		{"Prepare the image of " + opened.Project.Stack, func(ctx context.Context) error {
-			_, built, err := image.Ensure(ctx, opened.Runner, opened.Project.Stack)
+			built, err := image.Ensure(ctx, opened.Runner, opened.Project.Stack)
 			if err != nil || !built {
 				return err
 			}

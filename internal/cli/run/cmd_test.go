@@ -63,7 +63,7 @@ func TestRunOpensTheProjectOnTheMachineAndTakesItAway(t *testing.T) {
 
 	out, err := call(machine, held(t), "shop", "001")
 
-	if err != nil || !strings.HasPrefix(out, "Running issue 001 of shop (plain)\n") || !strings.HasSuffix(out, "\n✓ The run of issue 001 of shop is done\n") {
+	if err != nil || !strings.HasPrefix(out, "Running issue 001 of shop (plain)\n") || !strings.HasSuffix(out, "\n✓ Issue 001 of shop is built: https://example.com/team/shop/pull/7\n") {
 		t.Fatalf("mosaic run = %q, %v, want the run said from its start to its end", out, err)
 	}
 	first, last := machine.Calls[0], machine.Calls[len(machine.Calls)-1]
@@ -109,9 +109,9 @@ func TestRunNeedsAProjectAndAnIssue(t *testing.T) {
 		args []string
 		want string
 	}{
-		{"nothing", nil, "accepts 2 arg(s), received 0"},
-		{"no issue", []string{"shop"}, "accepts 2 arg(s), received 1"},
-		{"two issues", []string{"shop", "001", "002"}, "accepts 2 arg(s), received 3"},
+		{"nothing", nil, "wrong use of the command: it takes 2 values and got 0 (usage: run <project> <issue>)"},
+		{"no issue", []string{"shop"}, "wrong use of the command: it takes 2 values and got 1 (usage: run <project> <issue>)"},
+		{"two issues", []string{"shop", "001", "002"}, "wrong use of the command: it takes 2 values and got 3 (usage: run <project> <issue>)"},
 	}
 	for _, c := range cases {
 		machine := &commandtest.Fake{}

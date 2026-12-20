@@ -17,8 +17,11 @@ func newAdd(app *cli.App) *cobra.Command {
 		Use:     "add <project>",
 		Short:   "Enter an issue of a project",
 		Example: `  mosaic issue add shop --title "Notes" --description "A page for notes." --branch feat/notes --input sketch.png`,
-		Args:    cobra.ExactArgs(1),
-		RunE: func(_ *cobra.Command, args []string) error {
+		Args:    cli.Values(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := cli.Needs(cmd, "title", "description", "branch"); err != nil {
+				return err
+			}
 			return add(app, args[0], title, description, branch, inputs)
 		},
 	}
@@ -26,10 +29,6 @@ func newAdd(app *cli.App) *cobra.Command {
 	cmd.Flags().StringVar(&description, "description", "", "what is to be built")
 	cmd.Flags().StringVar(&branch, "branch", "", "the branch the issue is built on, as <type>/<name>, such as feat/notes")
 	cmd.Flags().StringArrayVar(&inputs, "input", nil, "a document for the issue, kept as it is, once per document")
-	for _, required := range []string{"title", "description", "branch"} {
-		// The flag was added a few lines above: marking it cannot fail.
-		_ = cmd.MarkFlagRequired(required)
-	}
 	return cmd
 }
 
@@ -47,6 +46,6 @@ func add(app *cli.App, projectName, title, description, branch string, inputs []
 			return err
 		}
 	}
-	_, err = fmt.Fprintf(app.Out, "✓ Issue %s is entered\n", added.Number)
+	_, err = fmt.Fprintf(app.Out, "✓ Issue %s of %s is entered\n", added.Number, projectName)
 	return err
 }

@@ -46,7 +46,7 @@ func TestListNeedsAProjectMosaicHolds(t *testing.T) {
 	if !errors.Is(missing, project.ErrNoProject) {
 		t.Errorf("issue list blog = %v, want %v", missing, project.ErrNoProject)
 	}
-	if want := "accepts 1 arg(s), received 0"; unnamed == nil || unnamed.Error() != want {
+	if want := "wrong use of the command: it takes 1 value and got 0 (usage: issue list <project>)"; unnamed == nil || unnamed.Error() != want {
 		t.Errorf("issue list = %v, want %q", unnamed, want)
 	}
 }

@@ -28,31 +28,28 @@ func Name(stackName string) (string, error) {
 	return "mosaic-" + stackName + ":" + mark, nil
 }
 
-// Ensure makes sure the image of a stack is on this machine and hands back its name. An image that is missing is
-// built: built says whether that happened.
-func Ensure(ctx context.Context, r command.Runner, stackName string) (name string, built bool, err error) {
-	name, err = Name(stackName)
+// Ensure makes sure the image of a stack is on this machine. An image that is missing is built: built says
+// whether that happened.
+func Ensure(ctx context.Context, r command.Runner, stackName string) (built bool, err error) {
+	name, err := Name(stackName)
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	// Docker ends with 1 for an image it does not have, and with 1 too when it does not answer: then the build
 	// fails and says so.
 	inspect := command.Command{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", name}}
 	found, err := command.Asks(ctx, r, inspect)
-	if err != nil {
-		return "", false, err
-	}
-	if found {
-		return name, false, nil
+	if err != nil || found {
+		return false, err
 	}
 	files, err := stack.Files(stackName)
 	if err != nil {
-		return "", false, err
+		return false, err
 	}
 	if err := build(ctx, r, files, name); err != nil {
-		return "", false, err
+		return false, err
 	}
-	return name, true, nil
+	return true, nil
 }
 
 // build writes the files of a stack into a folder of their own, lets Docker build the image from it and removes

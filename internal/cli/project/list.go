@@ -15,7 +15,7 @@ func newList(app *cli.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the projects with their stack and their repo",
-		Args:  cobra.NoArgs,
+		Args:  cli.Values(0),
 		RunE: func(*cobra.Command, []string) error {
 			projects, err := project.List(app.Store)
 			if err != nil {

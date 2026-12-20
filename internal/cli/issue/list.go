@@ -15,7 +15,7 @@ func newList(app *cli.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list <project>",
 		Short: "List the issues of a project with their number, their state and their title",
-		Args:  cobra.ExactArgs(1),
+		Args:  cli.Values(1),
 		RunE: func(_ *cobra.Command, args []string) error {
 			issues, err := issue.List(app.Store, args[0])
 			if err != nil {

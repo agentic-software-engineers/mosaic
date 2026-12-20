@@ -14,7 +14,7 @@ func newList(app *cli.App) *cobra.Command {
 	return &cobra.Command{
 		Use:   "list",
 		Short: "List the stacks a project can be made of",
-		Args:  cobra.NoArgs,
+		Args:  cli.Values(0),
 		RunE: func(*cobra.Command, []string) error {
 			for _, name := range stack.Names() {
 				if _, err := fmt.Fprintln(app.Out, name); err != nil {

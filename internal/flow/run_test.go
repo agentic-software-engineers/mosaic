@@ -194,7 +194,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Open the pull request\n" +
 		"    https://example.com/team/shop/pull/7\n" +
 		"Remove the project folder\n" +
-		"✓ The run of issue 001 of shop is done\n"
+		"✓ Issue 001 of shop is built: https://example.com/team/shop/pull/7\n"
 	if err != nil || b.out.String() != want {
 		t.Errorf("Run = %v and said\n%s\nwant\n%s", err, b.out.String(), want)
 	}
@@ -470,6 +470,54 @@ func TestRunWritesDownWhyItBrokeAndLeavesTheIssueBroken(t *testing.T) {
 	}
 	if left, _ := issue.Read(b.store, "shop", "001"); left.State != issue.StateBroken || left.PullRequest != "" {
 		t.Errorf("the issue is %+v, want it broken without a pull request", left)
+	}
+}
+
+func TestRunWritesDownTheEndOfRunsThatNeverEnded(t *testing.T) {
+	b := newBench(t)
+	// As after a hard stop of Mosaic: a second issue says building, and its run has no end.
+	left, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes")
+	if err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	left.State = issue.StateBuilding
+	if err := issue.Save(b.store, "shop", left); err != nil {
+		t.Fatalf("issue.Save = %v", err)
+	}
+	if _, err := run.Add(b.store, "shop", "002"); err != nil {
+		t.Fatalf("run.Add = %v", err)
+	}
+
+	err = b.flow.Run(t.Context(), "shop", "001")
+
+	settled, _ := issue.Read(b.store, "shop", "002")
+	record, read := run.Read(b.store, "shop", "002", 1)
+	if err != nil || read != nil || settled.State != issue.StateBroken || record.Result != run.ResultBroken ||
+		record.Reason != "Mosaic ended before the run did" || record.Ended.IsZero() {
+		t.Errorf("Run = %v, the issue 002 is %q and its run reads %+v, %v, want both broken with the reason written down", err, settled.State, record, read)
+	}
+	said := "    Issue 002 was left building by a run that never ended: it is broken now.\n"
+	if !strings.Contains(b.out.String(), said) {
+		t.Errorf("Run said\n%s\nwant in it\n%s", b.out.String(), said)
+	}
+	// The issue that was run is not touched by it.
+	if built, _ := issue.Read(b.store, "shop", "001"); built.State != issue.StateBuilt {
+		t.Errorf("the issue 001 is %q, want it built", built.State)
+	}
+}
+
+func TestRunLeavesIssuesAloneThatNoRunLeftBehind(t *testing.T) {
+	b := newBench(t)
+	other, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes")
+	if err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+
+	err = b.flow.Run(t.Context(), "shop", "001")
+
+	after, _ := issue.Read(b.store, "shop", "002")
+	if err != nil || after != other || strings.Contains(b.out.String(), "left building") {
+		t.Errorf("Run = %v, the issue 002 reads %+v and Mosaic said\n%s\nwant the issue as it was and no word about it", err, after, b.out.String())
 	}
 }
 
