@@ -17,13 +17,13 @@ import (
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr, command.System{}))
+	os.Exit(execute(os.Args[1:], os.Stdout, os.Stderr, command.System{}))
 }
 
-// run carries out one call of the command line and hands back the exit code of the program: 0 when the command
+// execute carries out one call of the command line and hands back the exit code of the program: 0 when the command
 // did its work, else the code of the kind of its error. An error is printed to errOut. The runner starts the
 // programs a command needs.
-func run(args []string, out, errOut io.Writer, runner command.Runner) int {
+func execute(args []string, out, errOut io.Writer, runner command.Runner) int {
 	// Whatever a command prints may hold text from outside: a title, a file name.
 	out, errOut = cli.Visible(out), cli.Visible(errOut)
 	// A signal to stop ends the command in progress.
