@@ -135,7 +135,7 @@ func (f Flow) Run(ctx context.Context, projectName, issueNumber string) (err err
 	}
 	// From here on the run is written down, and the issue says that it is being built. How the run ended is
 	// written down whatever happens.
-	record, err := run.Add(f.Store, p.Name, built.Number)
+	record, err := run.Add(f.Store, p.Name, built.Number, f.Now())
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (f Flow) settle(projectName string) error {
 			if !going.Ended.IsZero() {
 				continue
 			}
-			going.Ended = time.Now().UTC().Truncate(time.Second)
+			going.Ended = f.Now().UTC().Truncate(time.Second)
 			going.Result = run.ResultBroken
 			going.Reason = endedEarly
 			if err := run.Save(f.Store, projectName, left.Number, going); err != nil {
@@ -209,7 +209,7 @@ func (f Flow) settle(projectName string) error {
 // its issue built, with the pull request. Every other run is broken, with the reason in one line, and leaves its
 // issue broken: an issue whose pull request is open stays built.
 func (f Flow) conclude(projectName string, work *job, record run.Run, failed error) error {
-	record.Ended = time.Now().UTC().Truncate(time.Second)
+	record.Ended = f.Now().UTC().Truncate(time.Second)
 	record.Result = run.ResultDone
 	work.issue.State = issue.StateBuilt
 	if failed != nil {

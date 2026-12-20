@@ -564,8 +564,9 @@ func TestRunWritesDownThatItIsDoneAndLeavesTheIssueBuilt(t *testing.T) {
 	err := b.flow.Run(t.Context(), "shop", "001")
 
 	record, read := run.Read(b.store, "shop", "001", 1)
-	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || record.Ended.Before(record.Started) {
-		t.Errorf("Run = %v and the run reads %+v, %v, want it done without a reason", err, record, read)
+	now := b.flow.Now()
+	if err != nil || read != nil || record.Result != run.ResultDone || record.Reason != "" || !record.Started.Equal(now) || !record.Ended.Equal(now) {
+		t.Errorf("Run = %v and the run reads %+v, %v, want it done without a reason, started and ended at %v", err, record, read, now)
 	}
 	built, _ := issue.Read(b.store, "shop", "001")
 	if during != issue.StateBuilding || built.State != issue.StateBuilt || built.PullRequest != "https://example.com/team/shop/pull/7" {
@@ -600,7 +601,7 @@ func TestRunWritesDownTheEndOfRunsThatNeverEnded(t *testing.T) {
 	if err := issue.Save(b.store, "shop", left); err != nil {
 		t.Fatalf("issue.Save = %v", err)
 	}
-	if _, err := run.Add(b.store, "shop", "002"); err != nil {
+	if _, err := run.Add(b.store, "shop", "002", b.flow.Now()); err != nil {
 		t.Fatalf("run.Add = %v", err)
 	}
 
