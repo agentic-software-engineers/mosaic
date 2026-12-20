@@ -27,7 +27,7 @@ var ErrNumber = fault.Invalid("a run number is 1 to 999")
 var ErrTime = fault.Invalid("a run has a start, and its end is not before the start")
 
 // ErrResult is the error for a result that does not fit: unknown, missing at the end or set before it.
-var ErrResult = fault.Invalid("a run that ended is done, stuck or broken, and a run that is going has no result")
+var ErrResult = fault.Invalid("a run that ended is done or broken, and a run that is going has no result")
 
 // ErrReason is the error for a reason that is too long or has more than one line.
 var ErrReason = fault.Invalid("the reason of a run is one line of at most 500 characters")
@@ -45,14 +45,12 @@ type Result string
 const (
 	// ResultDone built the issue and opened its pull request.
 	ResultDone Result = "done"
-	// ResultStuck could not go on and left a report.
-	ResultStuck Result = "stuck"
-	// ResultBroken broke off.
+	// ResultBroken broke off, for the reason the run holds.
 	ResultBroken Result = "broken"
 )
 
 // results lists every way a run can end.
-var results = []Result{ResultDone, ResultStuck, ResultBroken}
+var results = []Result{ResultDone, ResultBroken}
 
 // Run is one attempt to build an issue.
 type Run struct {
@@ -95,6 +93,15 @@ func (r Run) Check() error {
 		}
 	}
 	return nil
+}
+
+// Reason is a text as the reason of a run takes it: its first line, cut to the highest count of characters.
+func Reason(text string) string {
+	line, _, _ := strings.Cut(strings.ReplaceAll(text, "\r", ""), "\n")
+	if characters := []rune(line); len(characters) > maxReason {
+		line = string(characters[:maxReason])
+	}
+	return line
 }
 
 // Add starts a new run of an issue under the next number.

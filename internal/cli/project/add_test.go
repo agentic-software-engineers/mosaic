@@ -10,7 +10,6 @@ import (
 
 	"github.com/agentic-software-engineers/mosaic/internal/cli"
 	"github.com/agentic-software-engineers/mosaic/internal/commandtest"
-	"github.com/agentic-software-engineers/mosaic/internal/fault"
 	"github.com/agentic-software-engineers/mosaic/internal/project"
 	"github.com/agentic-software-engineers/mosaic/internal/stack"
 	"github.com/agentic-software-engineers/mosaic/internal/store"
@@ -70,9 +69,6 @@ func TestAddRefusesWhatIsWrongAndWritesNothing(t *testing.T) {
 		{"an agent Mosaic has no way to", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "codex"}, project.ErrAgent},
 		{"an agent as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "the best one"}, project.ErrAgent},
 		{"a host as free text", []string{"add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "my own server", "--stack", "plain", "--agent", "claude"}, project.ErrHost},
-		{"an option the stack does not have", shop("--option", "kit=react"), stack.ErrOption},
-		{"an option without a value", shop("--option", "kit"), ErrOption},
-		{"an option given twice", shop("--option", "kit=react", "--option", "kit=blank"), ErrOption},
 		{"a name that cannot name a folder", []string{"add", "../shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrName},
 		{"a repo that starts with a hyphen", []string{"add", "shop", "--repo", "--upload-pack=x", "--host", "github", "--stack", "plain", "--agent", "claude"}, project.ErrRepo},
 	}
@@ -140,11 +136,5 @@ func TestAddNeverWritesOverAProject(t *testing.T) {
 	got, _ := project.Read(s, "shop")
 	if want := "https://example.com/team/shop.git"; !errors.Is(err, project.ErrExists) || got.Repo != want {
 		t.Errorf("project add = %v with the repo %q, want %v and the repo %q as before", err, got.Repo, project.ErrExists, want)
-	}
-}
-
-func TestAnOptionOfTheWrongFormIsOfTheKindInvalid(t *testing.T) {
-	if !errors.Is(ErrOption, fault.ErrInvalid) {
-		t.Errorf("%q is not of the kind %q", ErrOption, fault.ErrInvalid)
 	}
 }

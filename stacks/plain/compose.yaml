@@ -7,7 +7,7 @@
 #   <project>/stack/compose.yaml    this file
 #   <project>/stack/.env            MOSAIC_IMAGE, MOSAIC_AUTHOR_NAME, MOSAIC_AUTHOR_EMAIL
 #
-#   docker compose --project-directory repo --env-file stack/.env --file stack/compose.yaml up
+#   docker compose --env-file stack/.env --file stack/compose.yaml up
 #
 # Nothing of the machine is mounted into a container: the program hands the code in and fetches the commits. No
 # service publishes a port on the machine. What a container reaches in the network and which secret it may use

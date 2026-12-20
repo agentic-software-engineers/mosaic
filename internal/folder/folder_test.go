@@ -22,18 +22,20 @@ import (
 	"github.com/agentic-software-engineers/mosaic/internal/store"
 )
 
+// author is whom the commits of the tests are written for.
+var author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
+
 // stackImage is the image the folders of the tests run with.
 const stackImage = "mosaic-plain:0123456789ab"
 
 // shop is the project the folders of the tests belong to.
 func shop() project.Project {
 	return project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react", "database": "postgres"},
+		Name:  "shop",
+		Repo:  "https://example.com/team/shop.git",
+		Host:  "github",
+		Stack: "plain",
+		Agent: "claude",
 	}
 }
 
@@ -95,17 +97,15 @@ func TestOpenGivesTheSameNameForTheSameProjectInTheSameStoreOnly(t *testing.T) {
 	}
 }
 
-func TestOpenRefusesAProjectAndAStoreItCannotWorkWith(t *testing.T) {
+func TestOpenRefusesAProjectWhoseNameCannotNameAFolder(t *testing.T) {
 	machine := &commandtest.Fake{}
 	unnamed := shop()
 	unnamed.Name = "../shop"
 
 	_, name := folder.Open(store.Open(t.TempDir()), unnamed, stackImage, machine)
-	// Docker reads a colon in the path of a folder as the border to the path in the container.
-	_, colon := folder.Open(store.Open(filepath.Join(t.TempDir(), "a:b")), shop(), stackImage, machine)
 
-	if !errors.Is(name, project.ErrName) || !errors.Is(colon, folder.ErrPath) {
-		t.Errorf("Open = %v and %v, want %v and %v", name, colon, project.ErrName, folder.ErrPath)
+	if !errors.Is(name, project.ErrName) {
+		t.Errorf("Open = %v, want %v", name, project.ErrName)
 	}
 }
 
@@ -117,8 +117,14 @@ func TestCloneFetchesTheRepoWithTheTokenOfGh(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Clone = %v", err)
 	}
-	clone := only(t, machine, "git -c credential.helper= -c credential.helper=!gh auth git-credential clone --quiet "+
-		"https://example.com/team/shop.git "+f.Repo())
+	want := []string{
+		"git -c credential.helper= -c credential.helper=!gh auth git-credential clone --quiet https://example.com/team/shop.git " + f.Repo(),
+		"git rev-parse --verify --quiet HEAD",
+	}
+	if !reflect.DeepEqual(machine.Calls, want) {
+		t.Fatalf("the commands were %q, want %q", machine.Calls, want)
+	}
+	clone := machine.Commands[0]
 	if want := filepath.Join(root, "work", "shop"); clone.Dir != want {
 		t.Errorf("git ran in %q, want %q", clone.Dir, want)
 	}
@@ -153,29 +159,29 @@ func TestCloneRefusesARepoGitWouldReadAsASwitch(t *testing.T) {
 	}
 }
 
-func TestHasCommitsReadsTheExitCodeOfGit(t *testing.T) {
+func TestCloneRefusesARepoWithoutACommit(t *testing.T) {
 	cases := []struct {
 		name   string
 		answer commandtest.Answer
-		want   bool
-		failed bool
+		want   error
+		code   int
 	}{
-		{"a commit", nil, true, false},
-		{"no commit, the repo is empty", commandtest.Fail(1), false, false},
-		{"no repo in the folder", commandtest.Fail(128), false, true},
-		{"git is not installed", func(context.Context, command.Command) error { return os.ErrNotExist }, false, true},
+		{"a commit", nil, nil, 0},
+		// Git ends with 1 when the name HEAD stands for no commit.
+		{"no commit, the repo is empty", commandtest.Fail(1), folder.ErrEmpty, -1},
+		{"no repo in the folder", commandtest.Fail(128), nil, 128},
 	}
 	for _, c := range cases {
 		f, machine, _ := open(t)
 		machine.On("git rev-parse", c.answer)
 
-		got, err := f.HasCommits(t.Context())
+		err := f.Clone(t.Context())
 
-		if got != c.want || (err != nil) != c.failed {
-			t.Errorf("%s: HasCommits = %v, %v, want %v and an error: %v", c.name, got, err, c.want, c.failed)
+		if (c.want != nil && !errors.Is(err, c.want)) || command.Code(err) != c.code {
+			t.Errorf("%s: Clone = %v, want the error %v with the exit code %d", c.name, err, c.want, c.code)
 		}
-		if asked := only(t, machine, "git rev-parse --verify --quiet HEAD"); asked.Dir != f.Repo() {
-			t.Errorf("%s: git ran in %q, want the repo %q", c.name, asked.Dir, f.Repo())
+		if asked := machine.Commands[len(machine.Commands)-1]; asked.String() != "git rev-parse --verify --quiet HEAD" || asked.Dir != f.Repo() {
+			t.Errorf("%s: the last command was %q in %q, want the question for a commit in the repo %q", c.name, asked, asked.Dir, f.Repo())
 		}
 	}
 }
@@ -225,10 +231,10 @@ func TestSwitchRefusesABranchOfAnotherFormAndHandsBackAFailureOfGit(t *testing.T
 	}
 }
 
-// compose is how every command of Docker Compose for a folder starts: its own name for the containers, the repo
-// as the folder of the project, and the values and services Mosaic wrote beside it.
+// compose is how every command of Docker Compose for a folder starts: its own name for the containers, and the
+// values and services Mosaic wrote beside the repo.
 func compose(f folder.Folder) string {
-	return "docker compose --project-name " + f.Name + " --project-directory repo --env-file stack/.env --file stack/compose.yaml"
+	return "docker compose --project-name " + f.Name + " --env-file stack/.env --file stack/compose.yaml"
 }
 
 // written reads a file Mosaic wrote for the stack beside the repo.
@@ -241,36 +247,10 @@ func written(t *testing.T, f folder.Folder, name string) string {
 	return string(data)
 }
 
-func TestAskAuthorKeepsTheAccountOfTheSignInAtTheHostOfTheRepo(t *testing.T) {
-	f, machine, _ := open(t)
-	machine.On("gh api", commandtest.Print("12345\nshop-dev\nShop Developer\n"))
-
-	err := f.AskAuthor(t.Context())
-
-	want := host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
-	if err != nil || f.Author != want {
-		t.Errorf("AskAuthor = %v with the author %+v, want %+v", err, f.Author, want)
-	}
-	// The host is asked at the server the address of the repo names.
-	only(t, machine, "gh api --hostname example.com user --jq .id, .login, (.name // .login)")
-}
-
-func TestAskAuthorHandsBackWhatTheHostDidNotAnswer(t *testing.T) {
-	f, machine, _ := open(t)
-	machine.On("gh api", commandtest.Fail(4))
-
-	err := f.AskAuthor(t.Context())
-
-	if command.Code(err) != 4 || f.Author != (host.Account{}) {
-		t.Errorf("AskAuthor = %v with the author %+v, want the exit code 4 of gh and no author", err, f.Author)
-	}
-}
-
 func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 	f, _, _ := open(t)
-	f.Author = host.Account{Name: "Shop Developer", Email: "12345+shop-dev@users.noreply.example.com"}
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -296,7 +276,7 @@ func TestStartWritesTheServicesAndTheValuesBesideTheRepo(t *testing.T) {
 func TestStartStartsTheServicesOfTheStackAndWaitsForThem(t *testing.T) {
 	f, machine, _ := open(t)
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author)
 
 	if err != nil {
 		t.Fatalf("Start = %v", err)
@@ -310,7 +290,7 @@ func TestStartNeedsAStackMosaicBringsAlong(t *testing.T) {
 	f, machine, _ := open(t)
 	f.Project.Stack = "rust"
 
-	err := f.Start(t.Context())
+	err := f.Start(t.Context(), author)
 
 	if !errors.Is(err, stack.ErrNoStack) || len(machine.Calls) != 0 {
 		t.Errorf("Start = %v after the commands %q, want %v and no command", err, machine.Calls, stack.ErrNoStack)
@@ -638,7 +618,7 @@ func TestCheckRunsTheCheckOfTheStackInTheAppContainer(t *testing.T) {
 
 func TestStartAndCheckHandBackTheFailureOfDocker(t *testing.T) {
 	steps := map[string]func(folder.Folder) error{
-		"Start": func(f folder.Folder) error { return f.Start(t.Context()) },
+		"Start": func(f folder.Folder) error { return f.Start(t.Context(), author) },
 		"Check": func(f folder.Folder) error { return f.Check(t.Context()) },
 	}
 	for name, step := range steps {

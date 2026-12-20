@@ -5,6 +5,7 @@ package host
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"regexp"
 	"strings"
 
@@ -78,15 +79,20 @@ func (h Host) Git(dir string, args ...string) command.Command {
 	}
 }
 
-// Account asks the host at the given server whom its sign-in belongs to. The name is the one the account shows,
-// or the name of the account itself where that one is missing or not plain. The address is the one the host gives
+// Account asks the host of the given repo whom its sign-in belongs to. The name is the one the account shows, or
+// the name of the account itself where that one is missing or not plain. The address is the one the host gives
 // every account for its commits: <number>+<account>@users.noreply.<server>.
-func (h Host) Account(ctx context.Context, r command.Runner, server string) (Account, error) {
+func (h Host) Account(ctx context.Context, r command.Runner, repo string) (Account, error) {
 	if h.program == "" {
 		return Account{}, ErrNoHost
 	}
+	address, err := url.Parse(repo)
+	if err != nil {
+		return Account{}, fmt.Errorf("%w: %q is no address", ErrAccount, repo)
+	}
+	server := address.Hostname()
 	if !serverName.MatchString(server) {
-		return Account{}, fmt.Errorf("%w: %q is no server", ErrAccount, server)
+		return Account{}, fmt.Errorf("%w: %q names no server", ErrAccount, repo)
 	}
 	asked := command.Command{
 		Name: h.program,

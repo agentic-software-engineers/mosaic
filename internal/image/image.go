@@ -35,15 +35,15 @@ func Ensure(ctx context.Context, r command.Runner, stackName string) (name strin
 	if err != nil {
 		return "", false, err
 	}
-	inspect := command.Command{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", name}}
-	found := r.Run(ctx, inspect)
-	if found == nil {
-		return name, false, nil
-	}
 	// Docker ends with 1 for an image it does not have, and with 1 too when it does not answer: then the build
-	// fails and says so. Every other end is a failure of the question itself.
-	if command.Code(found) != 1 {
-		return "", false, found
+	// fails and says so.
+	inspect := command.Command{Name: "docker", Args: []string{"image", "inspect", "--format", "{{.Id}}", name}}
+	found, err := command.Asks(ctx, r, inspect)
+	if err != nil {
+		return "", false, err
+	}
+	if found {
+		return name, false, nil
 	}
 	files, err := stack.Files(stackName)
 	if err != nil {
@@ -67,15 +67,10 @@ func build(ctx context.Context, r command.Runner, files fs.FS, name string) (err
 			err = removed
 		}
 	}()
-	if err := unpack(files, dir); err != nil {
+	if err := os.CopyFS(dir, files); err != nil {
 		return err
 	}
 	return r.Run(ctx, command.Command{Name: "docker", Args: []string{"build", "--tag", name, dir}})
-}
-
-// unpack writes the files of a stack into a folder.
-func unpack(files fs.FS, dir string) error {
-	return os.CopyFS(dir, files)
 }
 
 // fingerprint is a short text that stands for the files of a stack: twelve characters that change with every

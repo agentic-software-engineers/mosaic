@@ -5,8 +5,6 @@ import (
 	"errors"
 	"os"
 	"os/exec"
-	"slices"
-	"strings"
 	"syscall"
 	"time"
 )
@@ -25,7 +23,7 @@ func (System) Run(ctx context.Context, c Command) error {
 	cmd.Stdout = c.Out
 	cmd.Stderr = c.Err
 	// Of two entries of one name the program gets the later one: Set wins over the environment.
-	cmd.Env = append(without(os.Environ(), c.Unset), c.Set...)
+	cmd.Env = append(os.Environ(), c.Set...)
 	// A group of its own, so that stopping reaches everything the program started.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	cmd.Cancel = func() error {
@@ -41,16 +39,4 @@ func (System) Run(ctx context.Context, c Command) error {
 		return Exit{Command: c.String(), Code: exit.ExitCode()}
 	}
 	return err
-}
-
-// without is the environment without the variables of the given names.
-func without(environment, names []string) []string {
-	var kept []string
-	for _, entry := range environment {
-		name, _, _ := strings.Cut(entry, "=")
-		if !slices.Contains(names, name) {
-			kept = append(kept, entry)
-		}
-	}
-	return kept
 }

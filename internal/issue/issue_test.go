@@ -188,7 +188,7 @@ func TestAddGivesRisingNumbersAndStartsAsEntered(t *testing.T) {
 
 func TestAddCountsOnFromTheHighestNumber(t *testing.T) {
 	s, _ := shop(t)
-	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateMerged, Branch: "feat/notes"}); err != nil {
+	if err := issue.Save(s, "shop", issue.Issue{Number: "041", Title: "Earlier", State: issue.StateBuilt, Branch: "feat/notes"}); err != nil {
 		t.Fatalf("Save = %v", err)
 	}
 
@@ -389,6 +389,8 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"a title of 121 characters", func(i *issue.Issue) { i.Title = strings.Repeat("ä", 121) }, issue.ErrTitle},
 		{"no state", func(i *issue.Issue) { i.State = "" }, issue.ErrState},
 		{"a state that is none", func(i *issue.Issue) { i.State = "fertig" }, issue.ErrState},
+		{"a state Mosaic no longer has", func(i *issue.Issue) { i.State = "merged" }, issue.ErrState},
+		{"the old word for a broken issue", func(i *issue.Issue) { i.State = "stuck" }, issue.ErrState},
 		{"no branch", func(i *issue.Issue) { i.Branch = "" }, issue.ErrBranch},
 		{"the main branch", func(i *issue.Issue) { i.Branch = "main" }, issue.ErrBranch},
 		{"a branch that starts with a hyphen", func(i *issue.Issue) { i.Branch = "--force" }, issue.ErrBranch},

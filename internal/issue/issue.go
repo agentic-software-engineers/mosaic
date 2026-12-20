@@ -34,7 +34,7 @@ var ErrTitle = fault.Invalid("the title of an issue is one line of 1 to 120 char
 var ErrDescription = fault.Invalid("the description of an issue has 1 to 100000 characters")
 
 // ErrState is the error for a state an issue cannot stand in.
-var ErrState = fault.Invalid("an issue is entered, released, building, built, stuck, merged or closed")
+var ErrState = fault.Invalid("an issue is entered, released, building, built or broken")
 
 // ErrBranch is the error for a branch that is missing or has another form than <type>/<name>.
 var ErrBranch = fault.Invalid("the branch of an issue is <type>/<name>: the type one of Conventional Commits, the name of small letters, digits and hyphens")
@@ -64,7 +64,7 @@ var (
 )
 
 const (
-	// maxInput is the size limit of one document in bytes. Documents end up in the Git of the project.
+	// maxInput is the size limit of one document in bytes. Documents are handed to the container of the agent.
 	maxInput = 10 << 20
 	// maxInputs is the highest count of documents of one issue.
 	maxInputs = 20
@@ -79,24 +79,20 @@ const (
 type State string
 
 const (
-	// StateEntered is written down and waits for the developer's go.
+	// StateEntered is written down.
 	StateEntered State = "entered"
-	// StateReleased has the developer's go: the next run builds it.
+	// StateReleased has the developer's go for a run. No command sets it yet: a run builds an issue in any state.
 	StateReleased State = "released"
 	// StateBuilding is being built by a run.
 	StateBuilding State = "building"
 	// StateBuilt has an open pull request.
 	StateBuilt State = "built"
-	// StateStuck has a run that could not go on and left a report.
-	StateStuck State = "stuck"
-	// StateMerged has a merged pull request.
-	StateMerged State = "merged"
-	// StateClosed has a pull request that was closed without a merge.
-	StateClosed State = "closed"
+	// StateBroken has a last run that broke off. The run holds the reason.
+	StateBroken State = "broken"
 )
 
 // states lists every state an issue can stand in.
-var states = []State{StateEntered, StateReleased, StateBuilding, StateBuilt, StateStuck, StateMerged, StateClosed}
+var states = []State{StateEntered, StateReleased, StateBuilding, StateBuilt, StateBroken}
 
 // Issue is one piece of work the developer wants built.
 type Issue struct {
@@ -223,11 +219,11 @@ func Read(s *store.Store, projectName, number string) (Issue, error) {
 
 // Description reads what the developer wrote about an issue.
 func Description(s *store.Store, projectName, number string) (string, error) {
-	folder, err := Dir(s, projectName, number)
+	file, err := DescriptionFile(s, projectName, number)
 	if err != nil {
 		return "", err
 	}
-	text, err := os.ReadFile(filepath.Join(folder, "issue.md"))
+	text, err := os.ReadFile(file)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", fmt.Errorf("%w: %s", ErrNoIssue, number)
 	}

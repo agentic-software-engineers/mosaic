@@ -62,6 +62,28 @@ func TestSaveWritesItsFile(t *testing.T) {
 	}
 }
 
+func TestReasonIsTheFirstLineCutToTheLengthARunTakes(t *testing.T) {
+	cases := map[string]string{
+		"Clone the repo: git ended with exit code 128": "Clone the repo: git ended with exit code 128",
+		"the first line\nthe second line":              "the first line",
+		"a line from Windows\r\nand more":              "a line from Windows",
+		strings.Repeat("ä", 600):                       strings.Repeat("ä", 500),
+		"":                                             "",
+	}
+	for text, want := range cases {
+		got := run.Reason(text)
+
+		if got != want {
+			t.Errorf("Reason(%q) = %q, want %q", text, got, want)
+		}
+		// What Reason hands back is what a run takes as its reason.
+		ended := run.Run{Number: 1, Started: started, Ended: started, Result: run.ResultBroken, Reason: got}
+		if err := ended.Check(); err != nil {
+			t.Errorf("a run with the reason %q gives %v, want it accepted", got, err)
+		}
+	}
+}
+
 func TestRunIsReadBackAsSaved(t *testing.T) {
 	s := store.Open(t.TempDir())
 	want := run.Run{
@@ -154,6 +176,7 @@ func TestSaveChecksEveryValue(t *testing.T) {
 		{"an end without a result", func(r *run.Run) { r.Result = "" }, run.ErrResult},
 		{"a result without an end", func(r *run.Run) { r.Ended = time.Time{} }, run.ErrResult},
 		{"a result that is none", func(r *run.Run) { r.Result = "fertig" }, run.ErrResult},
+		{"a result Mosaic no longer has", func(r *run.Run) { r.Result = "stuck" }, run.ErrResult},
 		{"a reason of two lines", func(r *run.Run) { r.Reason = "no Docker\nand more" }, run.ErrReason},
 		{"a reason of 501 characters", func(r *run.Run) { r.Reason = strings.Repeat("ä", 501) }, run.ErrReason},
 		{"a branch that is not one of Mosaic", func(r *run.Run) { r.Branch = "main" }, issue.ErrBranch},
@@ -179,7 +202,7 @@ func TestSaveTakesTheOutermostValuesThatAreAllowed(t *testing.T) {
 		Number:  999,
 		Started: started,
 		Ended:   started,
-		Result:  run.ResultStuck,
+		Result:  run.ResultBroken,
 		Reason:  strings.Repeat("ä", 500),
 	}
 

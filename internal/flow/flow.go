@@ -59,6 +59,11 @@ func (f Flow) walk(ctx context.Context, steps ...step) error {
 	return nil
 }
 
+// note writes a line that belongs to the step above it, set in.
+func (f Flow) note(format string, values ...any) error {
+	return f.say("    "+format, values...)
+}
+
 // say writes one line for the developer.
 func (f Flow) say(format string, values ...any) error {
 	_, err := fmt.Fprintf(f.Out, format+"\n", values...)

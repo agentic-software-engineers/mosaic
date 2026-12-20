@@ -57,12 +57,11 @@ const start = "0123456789abcdef0123456789abcdef01234567"
 // shop is the project the tests run.
 func shop() project.Project {
 	return project.Project{
-		Name:    "shop",
-		Repo:    "https://example.com/team/shop.git",
-		Host:    "github",
-		Stack:   "plain",
-		Agent:   "claude",
-		Options: map[string]string{"kit": "react"},
+		Name:  "shop",
+		Repo:  "https://example.com/team/shop.git",
+		Host:  "github",
+		Stack: "plain",
+		Agent: "claude",
 	}
 }
 
@@ -116,7 +115,7 @@ func newBench(t *testing.T) *bench {
 
 // compose is how every command of Docker Compose for the folder of the project starts.
 func (b *bench) compose() string {
-	return "docker compose --project-name " + b.name + " --project-directory repo --env-file stack/.env --file stack/compose.yaml"
+	return "docker compose --project-name " + b.name + " --env-file stack/.env --file stack/compose.yaml"
 }
 
 // commands are the commands of a run that goes well, with the image there and a repo that has a commit.
@@ -178,7 +177,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	want := "Running issue 001 of shop (plain, kit react)\n" +
+	want := "Running issue 001 of shop (plain)\n" +
 		"    log: " + filepath.Join(b.root, "logs", "20261210-081530-shop-001-run.log") + "\n" +
 		"Ask the Git host whom the sign-in belongs to\n" +
 		"    The commits of the run are written for Shop Developer.\n" +
@@ -458,7 +457,7 @@ func TestRunWritesDownThatItIsDoneAndLeavesTheIssueBuilt(t *testing.T) {
 	}
 }
 
-func TestRunWritesDownWhyItBrokeAndLeavesTheIssueStuck(t *testing.T) {
+func TestRunWritesDownWhyItBrokeAndLeavesTheIssueBroken(t *testing.T) {
 	b := newBench(t)
 	b.machine.On(clone, commandtest.Fail(128))
 
@@ -469,8 +468,8 @@ func TestRunWritesDownWhyItBrokeAndLeavesTheIssueStuck(t *testing.T) {
 		!strings.HasSuffix(record.Reason, " ended with exit code 128") || record.Ended.IsZero() || record.PullRequest != "" {
 		t.Errorf("Run = %v and the run reads %+v, %v, want it broken with the failed step as its reason", err, record, read)
 	}
-	if stuck, _ := issue.Read(b.store, "shop", "001"); stuck.State != issue.StateStuck || stuck.PullRequest != "" {
-		t.Errorf("the issue is %+v, want it stuck without a pull request", stuck)
+	if left, _ := issue.Read(b.store, "shop", "001"); left.State != issue.StateBroken || left.PullRequest != "" {
+		t.Errorf("the issue is %+v, want it broken without a pull request", left)
 	}
 }
 
@@ -538,7 +537,7 @@ func TestRunRemovesTheFolderAlsoWhenItIsStopped(t *testing.T) {
 		return nil
 	})
 	// The developer stops Mosaic while the services start. Added last, so it answers before the rule above.
-	b.machine.On("docker compose --project-name "+b.name+" --project-directory", func(ctx context.Context, _ command.Command) error {
+	b.machine.On(b.compose(), func(ctx context.Context, _ command.Command) error {
 		stop()
 		return ctx.Err()
 	})

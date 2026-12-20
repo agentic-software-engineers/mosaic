@@ -18,10 +18,12 @@ var ErrBusy = fault.Busy("this project is being worked on")
 // Lock takes a project for one run and hands back the function that gives it free again. The operating system
 // holds the lock on the file work/<name>.lock and drops it by itself when the program ends.
 func Lock(s *store.Store, projectName string) (func() error, error) {
-	if err := project.CheckName(projectName); err != nil {
+	work, err := project.WorkDir(s, projectName)
+	if err != nil {
 		return nil, err
 	}
-	path := s.Path("work", projectName+".lock")
+	// The lock lies beside the project folder, so that removing the folder leaves it alone.
+	path := work + ".lock"
 	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
 		return nil, err
 	}
