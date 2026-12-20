@@ -65,8 +65,8 @@ func (p Project) Check() error {
 	if _, err := host.Of(p.Host); err != nil {
 		return ErrHost
 	}
-	if !projectName.MatchString(p.Stack) {
-		return ErrStack
+	if err := CheckStackName(p.Stack); err != nil {
+		return err
 	}
 	if _, err := agent.Of(p.Agent); err != nil {
 		return ErrAgent
@@ -82,9 +82,12 @@ func CheckName(name string) error {
 	return nil
 }
 
-// IsStackName reports whether a text can name a stack.
-func IsStackName(name string) bool {
-	return projectName.MatchString(name)
+// CheckStackName checks the name of a stack.
+func CheckStackName(name string) error {
+	if !projectName.MatchString(name) {
+		return ErrStack
+	}
+	return nil
 }
 
 // Add writes a new project. A project of the same name is never written over.

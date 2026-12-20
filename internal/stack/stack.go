@@ -14,13 +14,10 @@ import (
 // ErrNoStack is the error for a stack Mosaic does not bring along.
 var ErrNoStack = fault.Invalid("the stack of a project is one of: " + strings.Join(Names(), ", "))
 
-// ErrName is the error for a stack name that cannot name a folder.
-var ErrName = fault.Invalid("a stack name starts with a small letter, has only small letters, digits and hyphens, and at most 40 characters")
-
 // Check checks that Mosaic brings a stack of the given name along.
 func Check(name string) error {
-	if !project.IsStackName(name) {
-		return ErrName
+	if err := project.CheckStackName(name); err != nil {
+		return err
 	}
 	if !slices.Contains(Names(), name) {
 		return ErrNoStack
