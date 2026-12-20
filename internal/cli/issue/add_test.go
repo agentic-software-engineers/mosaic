@@ -56,6 +56,27 @@ func TestAddEntersAnIssueWithItsDocuments(t *testing.T) {
 	}
 }
 
+func TestAddTakesTheIssueAwayWhenADocumentCannotBeCopied(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root reads every file")
+	}
+	s := storetest.WithShop(t)
+	// The check sees a file of the right size; only the copy cannot read it.
+	locked := document(t, "concept.md")
+	if err := os.Chmod(locked, 0o000); err != nil {
+		t.Fatal(err)
+	}
+
+	out, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes",
+		"--input", document(t, "sketch.txt"), "--input", locked)
+
+	folder, _ := issue.Dir(s, "shop", "001")
+	_, left := os.Stat(folder)
+	if issues, _ := issue.List(s, "shop"); !errors.Is(err, os.ErrPermission) || out != "" || len(issues) != 0 || !os.IsNotExist(left) {
+		t.Errorf("issue add = %q, %v with %d issues and the folder of 001 %v, want the copy named and nothing entered", out, err, len(issues), left)
+	}
+}
+
 func TestAddGivesTheNextNumber(t *testing.T) {
 	s := storetest.WithShop(t)
 	if _, err := call(s, "add", "shop", "--title", "Notes", "--description", "A page for notes.", "--branch", "feat/notes"); err != nil {

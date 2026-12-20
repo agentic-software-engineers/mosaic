@@ -1,6 +1,7 @@
 package issue
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/spf13/cobra"
@@ -32,7 +33,8 @@ func newAdd(app *cli.App) *cobra.Command {
 	return cmd
 }
 
-// add enters a new issue of a project, with its branch and its documents.
+// add enters a new issue of a project, with its branch and its documents. A document that cannot be copied takes
+// the issue away again.
 func add(app *cli.App, projectName, title, description, branch string, inputs []string) error {
 	if err := issue.CheckInputs(inputs); err != nil {
 		return err
@@ -43,7 +45,8 @@ func add(app *cli.App, projectName, title, description, branch string, inputs []
 	}
 	for _, input := range inputs {
 		if err := issue.AddInput(app.Store, projectName, added.Number, input); err != nil {
-			return err
+			// An issue is entered whole or not at all.
+			return errors.Join(err, issue.Remove(app.Store, projectName, added.Number))
 		}
 	}
 	_, err = fmt.Fprintf(app.Out, "✓ Issue %s of %s is entered\n", added.Number, projectName)
