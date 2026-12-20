@@ -122,6 +122,10 @@ func (f Flow) walk(ctx context.Context, p *progress, steps ...step) error {
 			return err
 		}
 		if err := s.do(ctx); err != nil {
+			// A step that ends with its context says why in words.
+			if ctx.Err() != nil {
+				err = halted(ctx.Err())
+			}
 			return fmt.Errorf("%s: %w", s.name, err)
 		}
 		if s.until != s.name {
@@ -132,6 +136,29 @@ func (f Flow) walk(ctx context.Context, p *progress, steps ...step) error {
 		}
 	}
 	return nil
+}
+
+// halt is the error of a step that ended because Mosaic was stopped or the time of the step was up. It says so in
+// words and stays the error of the context.
+type halt struct {
+	text  string
+	cause error
+}
+
+func (h halt) Error() string {
+	return h.text
+}
+
+func (h halt) Unwrap() error {
+	return h.cause
+}
+
+// halted is the error of a context that ended, in words.
+func halted(cause error) error {
+	if errors.Is(cause, context.DeadlineExceeded) {
+		return halt{text: "it did not end in its time", cause: cause}
+	}
+	return halt{text: "Mosaic was stopped", cause: cause}
 }
 
 // note writes a line that belongs to the step above it, set in.
