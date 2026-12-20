@@ -968,7 +968,7 @@ func TestRemoveRefusesAnIssueThatIsBuilt(t *testing.T) {
 
 	err := b.flow.Remove(t.Context(), "shop", "001")
 
-	want := "a built issue is not removed: 001 has the pull request " + commandtest.PullRequest
+	want := "a built issue cannot be removed: 001 has the pull request " + commandtest.PullRequest
 	if _, held := issue.Read(b.store, "shop", "001"); !errors.Is(err, flow.ErrKept) || err.Error() != want || held != nil {
 		t.Errorf("Remove = %v and the issue gives %v, want %q and the issue kept", err, held, want)
 	}

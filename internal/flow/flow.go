@@ -45,7 +45,7 @@ const cageTrust = "NODE_EXTRA_CA_CERTS"
 var ErrBuilt = fault.Exists("the issue is built already")
 
 // ErrKept is the error for the removal of an issue that is built.
-var ErrKept = fault.Invalid("a built issue is not removed")
+var ErrKept = fault.Invalid("a built issue cannot be removed")
 
 // ErrAgentTime is the error for an agent that did not end in its time.
 var ErrAgentTime = fault.Failed("the agent did not end in its time")
