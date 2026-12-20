@@ -411,10 +411,12 @@ func TestAddInputRefusesWhatIsNoFile(t *testing.T) {
 	entry, _ := issue.Add(s, "shop", "Notes", "A page for notes.", "feat/notes")
 
 	folder := issue.AddInput(s, "shop", entry.Number, t.TempDir())
-	missing := issue.AddInput(s, "shop", entry.Number, filepath.Join(t.TempDir(), "no-such-file.txt"))
+	gone := filepath.Join(t.TempDir(), "no-such-file.txt")
+	missing := issue.AddInput(s, "shop", entry.Number, gone)
 
-	if !errors.Is(folder, issue.ErrInput) || !errors.Is(missing, os.ErrNotExist) {
-		t.Errorf("AddInput = %v for a folder and %v for a missing file, want %v and a file that does not exist", folder, missing, issue.ErrInput)
+	want := "no such document: " + gone
+	if !errors.Is(folder, issue.ErrInput) || !errors.Is(missing, issue.ErrNoInput) || missing.Error() != want {
+		t.Errorf("AddInput = %v for a folder and %v for a missing file, want %v and %q", folder, missing, issue.ErrInput, want)
 	}
 }
 
@@ -580,7 +582,7 @@ func TestCheckInputsRefusesWhatCannotBeADocument(t *testing.T) {
 		files []string
 		want  error
 	}{
-		{"a file that is missing", []string{filepath.Join(folder, "missing.txt")}, os.ErrNotExist},
+		{"a file that is missing", []string{filepath.Join(folder, "missing.txt")}, issue.ErrNoInput},
 		{"a folder", []string{folder}, issue.ErrInput},
 		{"a file above 10 MB", []string{tooLarge}, issue.ErrInputTooLarge},
 		{"two files of the same name", []string{sketch(t, "a box"), sketch(t, "a circle")}, issue.ErrInputExists},
@@ -635,6 +637,7 @@ func TestEveryErrorOfAnIssueHasItsKind(t *testing.T) {
 		issue.ErrPullRequest:   fault.ErrInvalid,
 		issue.ErrInput:         fault.ErrInvalid,
 		issue.ErrInputCount:    fault.ErrInvalid,
+		issue.ErrNoInput:       fault.ErrNotExist,
 		issue.ErrInputExists:   fault.ErrExists,
 		issue.ErrInputTooLarge: fault.ErrTooLarge,
 	}
