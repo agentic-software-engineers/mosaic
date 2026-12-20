@@ -94,6 +94,6 @@ func Task(title, description, documentsDir string, documents []string) string {
 	task.WriteString("The rules of this run:\n\n")
 	task.WriteString("- Commit all your work on the current branch. What is not committed when you end is lost.\n")
 	task.WriteString("- Stay on the current branch and do not push: the program that started you hands your commits in.\n")
-	task.WriteString("- You reach no address in the network. Everything you need is in the code and in the documents.\n")
+	task.WriteString("- Only a few addresses of the network are open to you. Work with the code and the documents.\n")
 	return task.String()
 }

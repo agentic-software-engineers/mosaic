@@ -10,7 +10,8 @@
 #   docker compose --project-directory repo --env-file stack/.env --file stack/compose.yaml up
 #
 # Nothing of the machine is mounted into a container: the program hands the code in and fetches the commits. No
-# service publishes a port on the machine.
+# service publishes a port on the machine. What a container reaches in the network and which secret it may use
+# there is the matter of o3s, the cage Mosaic runs in.
 
 services:
     # The container the coding agent works in.
@@ -22,11 +23,11 @@ services:
         init: true
         working_dir: /workspace
         environment:
-            # The sign-in of the coding agent. A name without a value takes the value it has on the machine.
+            # The sign-in of the coding agent. A name without a value takes the value it has on the machine, which
+            # in a cage of o3s is a placeholder: the real secret never reaches the container.
             CLAUDE_CODE_OAUTH_TOKEN:
             ANTHROPIC_API_KEY:
-            # The only way into the network is the proxy, and Claude Code asks for nothing but its model.
-            HTTPS_PROXY: http://proxy:8888
+            # Claude Code asks for nothing but its model.
             CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"
             # The name in the commits of the agent: the account the sign-in at the Git host belongs to.
             GIT_AUTHOR_NAME: ${MOSAIC_AUTHOR_NAME:?set by the program mosaic in stack/.env}
@@ -43,10 +44,6 @@ services:
         tmpfs:
             # Temporary files, in the memory.
             - /tmp
-        networks:
-            - inside
-        depends_on:
-            - proxy
         mem_limit: 1g
         cpus: 1
         pids_limit: 256
@@ -55,25 +52,3 @@ services:
             - ALL
         security_opt:
             - no-new-privileges:true
-
-    # The way out of the network: it lets through what proxy/allowed lists.
-    proxy:
-        image: ${MOSAIC_IMAGE}
-        command: ["tinyproxy", "-d", "-c", "/etc/mosaic/proxy/tinyproxy.conf"]
-        init: true
-        read_only: true
-        networks:
-            - inside
-            - outside
-        pids_limit: 256
-        cap_drop:
-            - ALL
-        security_opt:
-            - no-new-privileges:true
-
-networks:
-    # The network of the containers. It has no way out.
-    inside:
-        internal: true
-    # The network with a way out. Only the proxy is in it.
-    outside: {}

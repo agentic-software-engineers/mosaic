@@ -21,6 +21,14 @@ func newRoot(app *cli.App) *cobra.Command {
 	root.SilenceErrors = true
 	root.SilenceUsage = true
 	root.SetOut(app.Out)
+	// Before every command: Mosaic works in a cage of o3s and nowhere else. The help and the version are shown
+	// everywhere.
+	root.PersistentPreRunE = func(cmd *cobra.Command, _ []string) error {
+		if cmd.Name() == "help" {
+			return nil
+		}
+		return app.CheckCage()
+	}
 	root.AddCommand(issue.New(app), project.New(app), runcmd.New(app), stack.New(app))
 	return root
 }

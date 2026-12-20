@@ -67,9 +67,9 @@ const handed = "/tmp/mosaic"
 // Documents is the folder in the app container that takes the documents of an issue.
 const Documents = handed + "/input"
 
-// TrustVariable names the variable that holds a file of certificates a program trusts on top of its own. A
-// machine behind a proxy that reads encrypted connections sets it, and the agent in the container needs the same
-// file to reach its model.
+// TrustVariable names the variable that holds a file of certificates a program trusts on top of its own. A cage of
+// o3s sets it: its proxy reads the encrypted connections, and the agent in the container needs the same file to
+// reach its model.
 const TrustVariable = "NODE_EXTRA_CA_CERTS"
 
 // trustFile is the name of that file in the app container.

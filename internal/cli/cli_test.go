@@ -58,6 +58,32 @@ func projects(out *bytes.Buffer) *cobra.Command {
 	return group
 }
 
+func TestCheckCageTakesAMachineThatHoldsThePlaceholderOfO3S(t *testing.T) {
+	cage := &cli.App{Getenv: func(name string) string { return map[string]string{"O3S_MARKER": "o3s-a-placeholder"}[name] }}
+
+	if err := cage.CheckCage(); err != nil {
+		t.Errorf("CheckCage = %v, want the cage taken", err)
+	}
+}
+
+func TestCheckCageRefusesAMachineThatIsNoCageOfO3S(t *testing.T) {
+	asked := []string{}
+	other := &cli.App{Getenv: func(name string) string {
+		asked = append(asked, name)
+		return ""
+	}}
+
+	err := other.CheckCage()
+
+	want := "Mosaic is an extension of o3s and runs only in one of its cages: O3S_MARKER is not set"
+	if !errors.Is(err, cli.ErrNoCage) || !errors.Is(err, fault.ErrUnavailable) || err.Error() != want {
+		t.Errorf("CheckCage = %v, want %q, of the kind %v", err, want, fault.ErrUnavailable)
+	}
+	if len(asked) != 1 || asked[0] != "O3S_MARKER" {
+		t.Errorf("the variables asked for were %q, want the one of o3s and no other", asked)
+	}
+}
+
 func TestGroupCalledAloneShowsItsCommands(t *testing.T) {
 	var out bytes.Buffer
 	group := projects(&out)
