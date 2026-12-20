@@ -15,6 +15,7 @@ import (
 func call(t *testing.T, args ...string) (out, errOut string, code int) {
 	t.Helper()
 	t.Setenv("MOSAIC_HOME", t.TempDir())
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 	var stdout, stderr bytes.Buffer
 	code = run(args, &stdout, &stderr, &commandtest.Fake{})
 	return stdout.String(), stderr.String(), code
@@ -54,6 +55,7 @@ func TestRunPrintsAnErrorOnceAndEndsWithOne(t *testing.T) {
 
 func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 	// The machine of the test holds a sign-in of the agent, and no certificates of its own.
 	t.Setenv("CLAUDE_CODE_OAUTH_TOKEN", "a-placeholder")
 	t.Setenv("NODE_EXTRA_CA_CERTS", "")
@@ -84,6 +86,48 @@ func TestRunShowsWhatAProgramThatFailedSaidLast(t *testing.T) {
 	}
 }
 
+func TestRunRefusesEveryCommandOutsideACageOfO3S(t *testing.T) {
+	home := t.TempDir() + "/mosaic"
+	want := "✗ Mosaic is an extension of o3s and runs only in one of its cages: O3S_MARKER is not set\n"
+	for _, args := range [][]string{
+		{},
+		{"stack", "list"},
+		{"project", "list"},
+		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"},
+		{"issue", "list", "shop"},
+		{"run", "shop", "001"},
+	} {
+		t.Setenv("MOSAIC_HOME", home)
+		t.Setenv("O3S_MARKER", "")
+		var stdout, stderr bytes.Buffer
+		machine := &commandtest.Fake{}
+
+		code := run(args, &stdout, &stderr, machine)
+
+		if stdout.String() != "" || stderr.String() != want || code != 1 || len(machine.Calls) != 0 {
+			t.Errorf("mosaic %v = %q, the error %q and the code %d after the commands %q, want nothing, %q, 1 and no command",
+				args, stdout.String(), stderr.String(), code, machine.Calls, want)
+		}
+	}
+	if _, err := os.Stat(home); !os.IsNotExist(err) {
+		t.Errorf("the data folder gives %v, want nothing written outside a cage", err)
+	}
+}
+
+func TestRunShowsTheHelpAndTheVersionOutsideACageToo(t *testing.T) {
+	for _, args := range [][]string{{"--help"}, {"--version"}, {"run", "--help"}, {"help", "issue"}} {
+		t.Setenv("MOSAIC_HOME", t.TempDir())
+		t.Setenv("O3S_MARKER", "")
+		var stdout, stderr bytes.Buffer
+
+		code := run(args, &stdout, &stderr, &commandtest.Fake{})
+
+		if stdout.String() == "" || stderr.String() != "" || code != 0 {
+			t.Errorf("mosaic %v = %q, the error %q and the code %d, want its text, no error and 0", args, stdout.String(), stderr.String(), code)
+		}
+	}
+}
+
 func TestRunRefusesADataFolderThatIsNoFullPath(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", "mosaic")
 	var stdout, stderr bytes.Buffer
@@ -99,6 +143,7 @@ func TestRunRefusesADataFolderThatIsNoFullPath(t *testing.T) {
 func TestRunLeavesTheDataFolderAloneWhenNothingIsSaved(t *testing.T) {
 	home := t.TempDir() + "/mosaic"
 	t.Setenv("MOSAIC_HOME", home)
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 	var stdout, stderr bytes.Buffer
 
 	code := run([]string{"stack", "list"}, &stdout, &stderr, &commandtest.Fake{})
@@ -110,6 +155,7 @@ func TestRunLeavesTheDataFolderAloneWhenNothingIsSaved(t *testing.T) {
 
 func TestRunMakesControlCharactersFromOutsideVisible(t *testing.T) {
 	t.Setenv("MOSAIC_HOME", t.TempDir())
+	t.Setenv("O3S_MARKER", "o3s-a-placeholder")
 	var stdout, stderr bytes.Buffer
 	steps := [][]string{
 		{"project", "add", "shop", "--repo", "https://example.com/team/shop.git", "--host", "github", "--stack", "plain", "--agent", "claude"},
