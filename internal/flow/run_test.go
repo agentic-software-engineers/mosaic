@@ -735,23 +735,69 @@ func TestRunSaysBothWhenTheServicesCannotBeStoppedAfterAFailure(t *testing.T) {
 	}
 }
 
-func TestRunFailsWhenTheFolderCouldNotBeRemovedAndRemovesItAtTheNextRun(t *testing.T) {
+func TestRunLeavesTheIssueBuiltWhenOnlyTheRemovalFails(t *testing.T) {
 	b := newBench(t)
-	b.machine.On(b.remove(), commandtest.Fail(1))
+	during := issue.Issue{}
+	b.machine.On(b.remove(), func(ctx context.Context, c command.Command) error {
+		during, _ = issue.Read(b.store, "shop", "001")
+		return commandtest.Fail(1)(ctx, c)
+	})
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
 	if err == nil || !strings.HasPrefix(err.Error(), "Remove the project folder: ") || strings.Contains(b.out.String(), "✓") {
 		t.Fatalf("Run = %v and said\n%s\nwant the removal named and no success said", err, b.out.String())
 	}
-	b.machine.On(b.remove(), nil)
-
-	// Every step is done: the next run only removes the folder, and the issue is built.
-	again := b.flow.Run(t.Context(), "shop", "001")
-
+	// The issue is written down as built as soon as its pull request is open, before the removal.
+	if during.State != issue.StateBuilt || during.PullRequest != commandtest.PullRequest {
+		t.Errorf("during the removal the issue is %+v, want it built with its pull request", during)
+	}
 	built, _ := issue.Read(b.store, "shop", "001")
-	if again != nil || !b.gone() || built.State != issue.StateBuilt || built.PullRequest != commandtest.PullRequest {
-		t.Errorf("the next run = %v, the folder gone %v, the issue %+v, want the folder gone and the issue built with its pull request", again, b.gone(), built)
+	record, _ := run.Read(b.store, "shop", "001", 1)
+	if built.State != issue.StateBuilt || built.PullRequest != commandtest.PullRequest ||
+		record.Result != run.ResultBroken || !strings.HasPrefix(record.Reason, "Remove the project folder: ") || b.gone() {
+		t.Errorf("the issue is %+v, the run %+v, the folder gone %v, want the issue built, the run broken by the removal and the folder kept", built, record, b.gone())
+	}
+}
+
+func TestTheNextIssueTakesAwayWhatABuiltIssueLeft(t *testing.T) {
+	b := newBench(t)
+	if _, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	b.machine.On(b.remove(), commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the removal to fail")
+	}
+	b.machine.On(b.remove(), nil)
+	b.out.Reset()
+
+	err := b.flow.Run(t.Context(), "shop", "002")
+
+	said := "Remove what issue 001 left\n"
+	built, _ := issue.Read(b.store, "shop", "002")
+	if err != nil || !strings.Contains(b.out.String(), said) || strings.Contains(b.out.String(), "Going on") || built.State != issue.StateBuilt || !b.gone() {
+		t.Errorf("Run = %v, said\n%s\nthe issue 002 is %q, the folder gone %v, want %q said, the issue built and the folder gone", err, b.out.String(), built.State, b.gone(), said)
+	}
+}
+
+func TestRunEndsWhenWhatABuiltIssueLeftCannotBeTakenAway(t *testing.T) {
+	b := newBench(t)
+	if _, err := issue.Add(b.store, "shop", "Edit notes", "Notes can be changed.", "feat/edit-notes"); err != nil {
+		t.Fatalf("issue.Add = %v", err)
+	}
+	b.machine.On(b.remove(), commandtest.Fail(1))
+	if err := b.flow.Run(t.Context(), "shop", "001"); err == nil {
+		t.Fatal("Run = no error, want the removal to fail")
+	}
+
+	err := b.flow.Run(t.Context(), "shop", "002")
+
+	// The run of 002 has not started: it is not written down, and the issue stands as it was.
+	runs, _ := run.List(b.store, "shop", "002")
+	waiting, _ := issue.Read(b.store, "shop", "002")
+	if err == nil || !strings.HasPrefix(err.Error(), "Remove what issue 001 left: ") || len(runs) != 0 || waiting.State != issue.StateEntered {
+		t.Errorf("Run = %v, the issue 002 has %d runs and is %q, want the removal named, no run and the issue entered", err, len(runs), waiting.State)
 	}
 }
 
