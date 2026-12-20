@@ -136,6 +136,33 @@ func TestTheServicesOfEveryStackTakeTheValuesOfTheProgram(t *testing.T) {
 	}
 }
 
+func TestEveryStackKeepsTheCodeTheBundleAndTheIssueInFoldersOfTheirOwn(t *testing.T) {
+	// The folders the program writes to in the app container: the stack makes them and starts the agent in the
+	// one of the code.
+	wants := map[string][]string{
+		"Dockerfile":   {"mkdir -p /workspace/build /workspace/bundle /workspace/issue", "chown -R agent:agent /workspace", "\nWORKDIR /workspace/build\n"},
+		"compose.yaml": {"working_dir: /workspace/build\n", "            - /workspace\n", "            - /tmp\n"},
+		"mosaic":       {"[ -d /workspace/build/.git ]", "[ -w /workspace/build ]"},
+	}
+	for _, name := range stack.Names() {
+		files, err := stack.Files(name)
+		if err != nil {
+			t.Fatalf("Files = %v", err)
+		}
+		for file, parts := range wants {
+			content, err := fs.ReadFile(files, file)
+			if err != nil {
+				t.Fatalf("the file %s of %s gives %v", file, name, err)
+			}
+			for _, part := range parts {
+				if !strings.Contains(string(content), part) {
+					t.Errorf("the file %s of the stack %s lacks %q", file, name, part)
+				}
+			}
+		}
+	}
+}
+
 func TestTheImageOfEveryStackNamesOneVersionOfClaudeCodeAndProvesItIsThere(t *testing.T) {
 	// The form Renovate looks for when it raises the version: its own line right above the version.
 	version := regexp.MustCompile(`(?m)^# renovate: datasource=npm depName=@anthropic-ai/claude-code\nARG CLAUDE_CODE_VERSION=\d+\.\d+\.\d+$`)

@@ -225,7 +225,9 @@ func span(d time.Duration) string {
 func (f Flow) steps(opened folder.Folder, work *job) []step {
 	built := work.issue
 	fetch := "Fetch the commits of the agent"
-	steps := []step{
+	// The issue as the agent reads it: in its task, and in a file of the container.
+	text := built.Text(work.description)
+	return []step{
 		{name: "Ask the Git host whom the sign-in belongs to", do: func(ctx context.Context) (err error) {
 			if work.author, err = opened.Host.Account(ctx, opened.Runner, opened.Project.Repo); err != nil {
 				return err
@@ -253,22 +255,18 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 		}},
 		once("Hand the code to the container", func(ctx context.Context) error { return opened.HandIn(ctx, built.Branch) }),
 		{name: "Check the services", do: opened.Check},
-	}
-	if len(work.documents) > 0 {
-		// The documents lie in the memory of the container, which a stop empties: every run hands them in.
-		steps = append(steps, step{name: "Hand the documents of the issue to the container", do: func(ctx context.Context) error {
-			return opened.HandInDocuments(ctx, work.documentsDir, work.documents)
-		}})
-	}
-	return append(steps,
+		// Every run hands the issue in: the container holds it as the store does now.
+		{name: "Hand the issue to the container", do: func(ctx context.Context) error {
+			return opened.HandInIssue(ctx, text, work.documentsDir, work.documents)
+		}},
 		// The agent works again until its commits are fetched: a run that ends without them is not done.
-		step{name: "Let the agent work", until: fetch, do: func(ctx context.Context) error {
+		{name: "Let the agent work", until: fetch, do: func(ctx context.Context) error {
 			// The agent gets its time and no more. A stop of the run itself stays a stop.
 			timed, cancel := context.WithTimeout(ctx, f.AgentTime)
 			defer cancel()
 			err := opened.Work(timed, folder.Work{
 				Command:       work.agent.Command(),
-				Task:          agent.Task(built.Title, work.description, folder.Documents, work.documents),
+				Task:          agent.Task(text, folder.IssueFile, folder.Documents, work.documents),
 				Trust:         f.Getenv(cageTrust),
 				TrustVariable: work.agent.Trust(),
 			})
@@ -289,5 +287,5 @@ func (f Flow) steps(opened folder.Folder, work *job) []step {
 			}
 			return f.note("%s", work.issue.PullRequest)
 		}),
-	)
+	}
 }

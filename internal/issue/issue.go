@@ -105,6 +105,11 @@ type Issue struct {
 	Entered     time.Time `json:"entered"`
 }
 
+// Text is an issue as one text: its title as the heading, and below it the given description.
+func (i Issue) Text(description string) string {
+	return "# " + i.Title + "\n\n" + strings.TrimSpace(description) + "\n"
+}
+
 // Check checks every value of an issue.
 func (i Issue) Check() error {
 	if !issueNumber.MatchString(i.Number) {

@@ -9,8 +9,11 @@ RUN apk add --no-cache bash curl git libgcc libstdc++ ripgrep
 # Claude Code uses the ripgrep of the system on Alpine.
 ENV USE_BUILTIN_RIPGREP=0
 
-# The agent works as a user of its own, never as root. The code of a project lies in /workspace, which is its.
-RUN adduser -D -u 1000 agent && mkdir /workspace && chown agent:agent /workspace
+# The agent works as a user of its own, never as root. /workspace is its, with a folder for the code of a project,
+# one for the bundle that carries the code in, and one for the issue.
+RUN adduser -D -u 1000 agent \
+    && mkdir -p /workspace/build /workspace/bundle /workspace/issue \
+    && chown -R agent:agent /workspace
 USER agent
 ENV PATH=/home/agent/.local/bin:$PATH
 
@@ -32,4 +35,4 @@ COPY --chmod=755 mosaic /usr/local/bin/mosaic
 # the account.
 COPY claude /etc/mosaic/claude
 
-WORKDIR /workspace
+WORKDIR /workspace/build

@@ -99,9 +99,10 @@ func (b *bench) commands() []string {
 		"git switch --quiet feat/notes",
 		compose + " up --detach --wait --wait-timeout 120",
 		"git bundle create --quiet " + filepath.Join(b.path, "stack", "in.bundle") + " feat/notes",
-		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
-		compose + ` exec --no-TTY app sh -c find /workspace -mindepth 1 -delete && git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
+		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/bundle/in.bundle`,
+		compose + ` exec --no-TTY app sh -c find /workspace/build -mindepth 1 -delete && git clone --quiet --branch "$1" /workspace/bundle/in.bundle /workspace/build && rm /workspace/bundle/in.bundle sh feat/notes`,
 		compose + " exec --no-TTY app mosaic check",
+		compose + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/issue/issue.md`,
 		compose + " exec --no-TTY app claude --print --dangerously-skip-permissions --settings /etc/mosaic/claude/settings.json --output-format stream-json --verbose",
 		"git rev-parse --verify HEAD",
 		compose + " exec --no-TTY app git bundle create --quiet - " + commandtest.Commit + "..feat/notes",
@@ -162,6 +163,7 @@ func TestRunSaysWhatItDoesWhileItDoesIt(t *testing.T) {
 		"Start the services\n" +
 		"Hand the code to the container\n" +
 		"Check the services\n" +
+		"Hand the issue to the container\n" +
 		"Let the agent work\n" +
 		"Fetch the commits of the agent\n" +
 		"Push the branch feat/notes\n" +
@@ -253,12 +255,12 @@ func TestRunEndsAtTheStepThatFailsAndLeavesEverythingAsItIs(t *testing.T) {
 		{"the writing into the container", "COMPOSE exec --no-TTY app sh -c mkdir", "Hand the code to the container", 9},
 		{"the clone in the container", "COMPOSE exec --no-TTY app sh -c find", "Hand the code to the container", 10},
 		{"the check of the services", "COMPOSE exec --no-TTY app mosaic check", "Check the services", 11},
-		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 12},
-		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 13},
-		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 14},
-		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 15},
-		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 16},
-		{"the pull request", "gh pr create", "Open the pull request", 17},
+		{"the work of the agent", "COMPOSE exec --no-TTY app claude", "Let the agent work", 13},
+		{"the question for the commit", "git rev-parse --verify HEAD", "Fetch the commits of the agent", 14},
+		{"the packing of the commits", "COMPOSE exec --no-TTY app git bundle", "Fetch the commits of the agent", 15},
+		{"the taking of the commits", "git -c core.hooksPath=/dev/null pull", "Fetch the commits of the agent", 16},
+		{"the push", "git -c credential.helper= -c credential.helper=!gh auth git-credential -c core.hooksPath", "Push the branch feat/notes", 17},
+		{"the pull request", "gh pr create", "Open the pull request", 18},
 	}
 	for _, c := range cases {
 		b := newBench(t)
@@ -309,7 +311,7 @@ func TestANewRunOfAnIssueGoesOnAtTheStepThatFailed(t *testing.T) {
 	}
 	// No clone, no handing in and no agent again: what every run takes, then the two steps that were left.
 	good := b.commands()
-	want := []string{good[0], good[1], good[6], good[10], good[15], good[16], b.remove()}
+	want := []string{good[0], good[1], good[6], good[10], good[11], good[16], good[17], b.remove()}
 	if got := b.machine.Calls[first:]; !reflect.DeepEqual(got, want) {
 		t.Errorf("the commands of the second run were\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
@@ -319,6 +321,7 @@ func TestANewRunOfAnIssueGoesOnAtTheStepThatFailed(t *testing.T) {
 		"Prepare the image of plain\n" +
 		"Start the services\n" +
 		"Check the services\n" +
+		"Hand the issue to the container\n" +
 		"Push the branch feat/notes\n" +
 		"Open the pull request\n" +
 		"    " + commandtest.PullRequest + "\n" +
@@ -455,6 +458,31 @@ func TestRunLetsTheContainerLiveHalfAnHourLongerThanTheAgentGets(t *testing.T) {
 	}
 }
 
+func TestRunHandsTheIssueToTheContainerAsAFileAndNamesItInTheTask(t *testing.T) {
+	b := newBench(t)
+	written, task := map[string]string{}, ""
+	b.machine.On(b.compose()+" exec --no-TTY app sh -c mkdir", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		written[c.Args[len(c.Args)-1]] = string(content)
+		return err
+	})
+	b.machine.On(b.compose()+" exec --no-TTY app claude", func(_ context.Context, c command.Command) error {
+		content, err := io.ReadAll(c.In)
+		task = string(content)
+		return err
+	})
+
+	err := b.flow.Run(t.Context(), "shop", "001")
+
+	text := "# Notes\n\nA page for notes.\n"
+	if err != nil || written["/workspace/issue/issue.md"] != text {
+		t.Fatalf("Run = %v and wrote %q into the container, want the issue as %q in /workspace/issue/issue.md", err, written, text)
+	}
+	if !strings.Contains(task, text+"\nThe issue lies in /workspace/issue/issue.md as well.\n") {
+		t.Errorf("the agent read %q, want the same text and the file that holds it", task)
+	}
+}
+
 func TestRunHandsTheDocumentsOfTheIssueToTheContainerBeforeTheAgentWorks(t *testing.T) {
 	b := newBench(t)
 	sketch := filepath.Join(t.TempDir(), "sketch.txt")
@@ -473,13 +501,13 @@ func TestRunHandsTheDocumentsOfTheIssueToTheContainerBeforeTheAgentWorks(t *test
 
 	err := b.flow.Run(t.Context(), "shop", "001")
 
-	handed := b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/sketch.txt`
+	handed := b.compose() + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/issue/input/sketch.txt`
 	at := slices.Index(b.machine.Calls, handed)
 	if err != nil || at < 0 || !strings.HasPrefix(b.machine.Calls[at+1], b.compose()+" exec --no-TTY app claude") {
 		t.Fatalf("Run = %v after the commands\n%s\nwant the document handed in right before the agent starts", err, strings.Join(b.machine.Calls, "\n"))
 	}
-	if !strings.Contains(b.out.String(), "Hand the documents of the issue to the container\nLet the agent work\n") ||
-		!strings.Contains(task, "Documents of this issue lie in /tmp/mosaic/input:\n\n- sketch.txt\n") {
+	if !strings.Contains(b.out.String(), "Hand the issue to the container\nLet the agent work\n") ||
+		!strings.Contains(task, "Documents of this issue lie in /workspace/issue/input:\n\n- sketch.txt\n") {
 		t.Errorf("Run said\n%s\nand the agent read %q, want the step said and the document named in the task", b.out.String(), task)
 	}
 }

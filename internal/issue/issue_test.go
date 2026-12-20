@@ -276,6 +276,16 @@ func TestAddNeedsAProjectTheStoreHolds(t *testing.T) {
 	}
 }
 
+func TestTextIsTheTitleAsTheHeadingAndTheDescriptionBelowIt(t *testing.T) {
+	entry := issue.Issue{Title: "Notes"}
+
+	got := entry.Text("\nA page for notes.\n\n- with a title\n\n")
+
+	if want := "# Notes\n\nA page for notes.\n\n- with a title\n"; got != want {
+		t.Errorf("Text = %q, want %q", got, want)
+	}
+}
+
 func TestDescriptionIsReadBackAsWritten(t *testing.T) {
 	s := storetest.WithShop(t)
 	want := "A page for notes.\n\n- with a title\n"

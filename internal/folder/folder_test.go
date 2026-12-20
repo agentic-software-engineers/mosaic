@@ -338,8 +338,8 @@ func TestHandInBringsTheBranchIntoTheContainerAsABundle(t *testing.T) {
 
 	want := []string{
 		"git bundle create --quiet " + filepath.Join(f.Path, "stack", "in.bundle") + " feat/notes",
-		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/in.bundle`,
-		compose(f) + ` exec --no-TTY app sh -c find /workspace -mindepth 1 -delete && git clone --quiet --branch "$1" /tmp/mosaic/in.bundle /workspace && rm /tmp/mosaic/in.bundle sh feat/notes`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/bundle/in.bundle`,
+		compose(f) + ` exec --no-TTY app sh -c find /workspace/build -mindepth 1 -delete && git clone --quiet --branch "$1" /workspace/bundle/in.bundle /workspace/build && rm /workspace/bundle/in.bundle sh feat/notes`,
 	}
 	if err != nil || !reflect.DeepEqual(machine.Calls, want) {
 		t.Fatalf("HandIn = %v after the commands\n%s\nwant\n%s", err, strings.Join(machine.Calls, "\n"), strings.Join(want, "\n"))
@@ -409,7 +409,7 @@ func receiving(machine *commandtest.Fake) *[]string {
 	return received
 }
 
-func TestHandInDocumentsWritesEveryDocumentIntoTheContainer(t *testing.T) {
+func TestHandInIssueWritesTheIssueAndEveryDocumentIntoTheContainer(t *testing.T) {
 	f, machine, _ := open(t)
 	received := receiving(machine)
 	dir := file(t, "concept.md", "the concept")
@@ -417,29 +417,31 @@ func TestHandInDocumentsWritesEveryDocumentIntoTheContainer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	err := f.HandInDocuments(t.Context(), dir, []string{"concept.md", "sketch.txt"})
+	err := f.HandInIssue(t.Context(), "# Notes\n", dir, []string{"concept.md", "sketch.txt"})
 
 	want := []string{
-		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/concept.md`,
-		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /tmp/mosaic/input/sketch.txt`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/issue/issue.md`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/issue/input/concept.md`,
+		compose(f) + ` exec --no-TTY app sh -c mkdir -p "$(dirname "$1")" && cat > "$1" sh /workspace/issue/input/sketch.txt`,
 	}
-	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"the concept", "the sketch"}) {
-		t.Errorf("HandInDocuments = %v after the commands %q with the inputs %q, want %q with both documents", err, machine.Calls, *received, want)
+	if err != nil || !reflect.DeepEqual(machine.Calls, want) || !reflect.DeepEqual(*received, []string{"# Notes\n", "the concept", "the sketch"}) {
+		t.Errorf("HandInIssue = %v after the commands %q with the inputs %q, want %q with the issue and both documents", err, machine.Calls, *received, want)
 	}
 }
 
-func TestHandInDocumentsEndsAtADocumentThatIsMissingOrNotWritten(t *testing.T) {
+func TestHandInIssueEndsAtADocumentThatIsMissingOrNotWritten(t *testing.T) {
 	f, machine, _ := open(t)
 	dir := file(t, "concept.md", "the concept")
 
-	missing := f.HandInDocuments(t.Context(), dir, []string{"sketch.txt", "concept.md"})
+	missing := f.HandInIssue(t.Context(), "# Notes\n", dir, []string{"sketch.txt", "concept.md"})
 
-	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 0 {
-		t.Errorf("HandInDocuments = %v after the commands %q, want the missing file named and no command", missing, machine.Calls)
+	// The issue is written, then the first document is missing.
+	if !errors.Is(missing, fs.ErrNotExist) || len(machine.Calls) != 1 {
+		t.Errorf("HandInIssue = %v after the commands %q, want the missing file named and no command after the issue", missing, machine.Calls)
 	}
 	machine.On("docker compose", commandtest.Fail(1))
-	if err := f.HandInDocuments(t.Context(), dir, []string{"concept.md"}); command.Code(err) != 1 {
-		t.Errorf("HandInDocuments = %v, want the exit code 1 of docker", err)
+	if err := f.HandInIssue(t.Context(), "# Notes\n", dir, []string{"concept.md"}); command.Code(err) != 1 {
+		t.Errorf("HandInIssue = %v, want the exit code 1 of docker", err)
 	}
 }
 

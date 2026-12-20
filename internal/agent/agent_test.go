@@ -101,7 +101,7 @@ func TestCheckSignInNamesTheVariablesWhenNoneHoldsSomething(t *testing.T) {
 }
 
 func TestTaskHoldsTheIssueItsDocumentsAndTheRulesOfARun(t *testing.T) {
-	task := agent.Task("Notes", "A page for notes.\n\n- with a title\n", "/tmp/mosaic/input", []string{"concept.md", "sketch.png"})
+	task := agent.Task("# Notes\n\nA page for notes.\n\n- with a title\n", "/workspace/issue/issue.md", "/workspace/issue/input", []string{"concept.md", "sketch.png"})
 
 	want := "You build one issue of a software project. The code of the project lies in the current folder, on the branch of the issue.\n" +
 		"\n" +
@@ -109,26 +109,28 @@ func TestTaskHoldsTheIssueItsDocumentsAndTheRulesOfARun(t *testing.T) {
 		"\n" +
 		"A page for notes.\n\n- with a title\n" +
 		"\n" +
-		"Documents of this issue lie in /tmp/mosaic/input:\n" +
+		"The issue lies in /workspace/issue/issue.md as well.\n" +
+		"\n" +
+		"Documents of this issue lie in /workspace/issue/input:\n" +
 		"\n" +
 		"- concept.md\n" +
 		"- sketch.png\n" +
 		"\n" +
 		"The rules of this run:\n" +
 		"\n" +
-		"- Commit all your work on the current branch. What is not committed when you end is lost.\n" +
-		"- Stay on the current branch and do not push: the program that started you hands your commits in.\n" +
-		"- Only a few addresses of the network are open to you. Work with the code and the documents.\n"
+		"- Commit all your work on the current branch.\n" +
+		"- Stay on the current branch and do not push.\n"
 	if task != want {
 		t.Errorf("Task = %q, want %q", task, want)
 	}
 }
 
 func TestTaskOfAnIssueWithoutDocumentsNamesNone(t *testing.T) {
-	task := agent.Task("Notes", "A page for notes.", "/tmp/mosaic/input", nil)
+	task := agent.Task("# Notes\n\nA page for notes.\n", "/workspace/issue/issue.md", "/workspace/issue/input", nil)
 
-	if strings.Contains(task, "Documents") || !strings.Contains(task, "# Notes\n\nA page for notes.\n\nThe rules of this run:\n") {
-		t.Errorf("Task = %q, want the issue followed by the rules, with no word about documents", task)
+	want := "# Notes\n\nA page for notes.\n\nThe issue lies in /workspace/issue/issue.md as well.\n\nThe rules of this run:\n"
+	if strings.Contains(task, "Documents") || !strings.Contains(task, want) {
+		t.Errorf("Task = %q, want the issue and its file followed by the rules, with no word about documents", task)
 	}
 }
 
