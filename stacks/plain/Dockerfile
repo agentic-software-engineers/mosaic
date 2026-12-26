@@ -1,7 +1,7 @@
 # The image of the stack plain: every container of a project of this stack starts from it.
 #
 # It holds Mosaic's own script and the coding agent. A project of this stack brings no tools of a program along.
-FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+FROM alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 # bash, git, libgcc, libstdc++ and ripgrep are what Claude Code needs on Alpine, and curl loads its installer.
 RUN apk add --no-cache bash curl git libgcc libstdc++ ripgrep
