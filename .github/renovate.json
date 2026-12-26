@@ -73,6 +73,17 @@
       "automerge": false
     },
     {
+      "description": "Updates of Renovate's own image never merge automatically.",
+      "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
+      "automerge": false
+    },
+    {
+      "description": "Digest updates under .github/ never merge automatically.",
+      "matchFileNames": [".github/**"],
+      "matchUpdateTypes": ["digest"],
+      "automerge": false
+    },
+    {
       "description": "Renovate's own image is not pinned to a digest.",
       "matchPackageNames": ["ghcr.io/renovatebot/renovate"],
       "pinDigests": false
