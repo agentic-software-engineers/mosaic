@@ -22,7 +22,7 @@ ENV PATH=/home/agent/.local/bin:$PATH
 # found.
 #
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_CODE_VERSION=2.1.353
+ARG CLAUDE_CODE_VERSION=2.1.358
 RUN curl -fsSL https://claude.ai/install.sh -o /tmp/install.sh \
     && bash /tmp/install.sh "$CLAUDE_CODE_VERSION" \
     && rm /tmp/install.sh \
