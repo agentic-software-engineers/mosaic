@@ -11,7 +11,6 @@
   "semanticCommits": "enabled",
   "semanticCommitScope": "deps",
   "separateMinorPatch": true,
-  "pinDigests": true,
   "prConcurrentLimit": 0,
   "prHourlyLimit": 0,
   "minimumReleaseAge": "3 days",
@@ -35,6 +34,11 @@
     }
   ],
   "packageRules": [
+    {
+      "description": "Container images are pinned to a digest, other releases have none to pin.",
+      "matchDatasources": ["docker"],
+      "pinDigests": true
+    },
     {
       "description": "Updates outside .github/ are fix commits.",
       "matchPackageNames": ["*"],
